@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 短剧工坊 · 通用短剧生产线</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#131a26; --panel2:#0f1621; --line:#263244; --line2:#1b2636;
+    --fg:#e6edf6; --muted:#8595ab; --dim:#5c6b80;
+    --ok:#3fb950; --fail:#f85149; --warn:#e3b341; --acc:#58a6ff; --acc2:#a371f7; --cyan:#39c5cf;
+    --amber:#eba852;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--fg);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:14px;line-height:1.5}
+  .wrap{max-width:1540px;margin:0 auto;padding:20px 24px 60px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  header h1{font-size:21px;margin:0;font-weight:650;letter-spacing:.3px}
+  header .sub{color:var(--muted);font-size:12.5px}
+  .nav{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .console-switch{display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:10px;background:#090e16;border:1px solid var(--line)}
+  .cs-btn{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:7px;font-size:12.5px;font-weight:650;text-decoration:none;color:var(--muted);border:1px solid transparent;transition:.15s}
+  .cs-btn:hover{color:var(--fg);background:rgba(255,255,255,.04)}
+  .cs-btn.active{background:rgba(88,166,255,.16);border-color:rgba(88,166,255,.5);color:#eef6ff}
+  .cs-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:0 0 7px;margin-right:2px}
+  .cs-dot.on{background:#3fb950;box-shadow:0 0 0 3px rgba(63,185,80,.2)}
+  .nav a{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:9px;border:1px solid var(--line);
+      background:var(--panel);color:var(--fg);font-size:13px;text-decoration:none;transition:.15s}
+  .nav a:hover{border-color:var(--acc);background:#182333}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+  .badge.live .dot{background:var(--ok);box-shadow:0 0 0 4px rgba(63,185,80,.16)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+  .card h2{font-size:12.5px;color:var(--muted);font-weight:650;margin:0 0 12px;text-transform:uppercase;letter-spacing:.8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .card h2 .spacer{flex:1}
+  .grid{display:grid;grid-template-columns:1.18fr .92fr;gap:16px}
+  label.fld{display:block;margin-bottom:10px}
+  label.fld .lb{display:block;color:var(--muted);font-size:11.5px;margin-bottom:4px}
+  select,input[type=text],input[type=number],input[type=password],textarea{width:100%;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;
+      color:var(--fg);padding:8px 10px;font-size:13px;font-family:inherit;outline:none}
+  select:focus,input:focus,textarea:focus{border-color:var(--acc)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .row > label.fld{flex:1;min-width:110px}
+  .mode-tabs{display:flex;gap:10px;margin-bottom:14px}
+  .mode-tab{flex:1;padding:10px 14px;border-radius:9px;border:1px solid var(--line2);background:var(--panel2);
+      color:var(--muted);font-size:13px;font-weight:650;cursor:pointer;font-family:inherit;transition:.15s;text-align:center}
+  .mode-tab.on{border-color:var(--acc);background:rgba(88,166,255,.14);color:var(--fg);box-shadow:inset 0 0 0 1px rgba(88,166,255,.32)}
+  .style-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+  .style-card{background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:9px 10px;cursor:pointer;transition:.15s;text-align:left;color:var(--fg);font-family:inherit}
+  .style-card.on{border-color:var(--amber);background:linear-gradient(135deg,rgba(235,168,82,.15),rgba(20,28,42,.9));box-shadow:inset 0 0 0 1px rgba(235,168,82,.35)}
+  .style-card .sn{font-size:12.5px;font-weight:650}
+  .style-card .ss{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .style-desc{font-size:11.5px;color:var(--muted);margin:-2px 0 10px;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,.025);border:1px dashed var(--line2)}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;padding:6px 2px}
+  .chk input{accent-color:var(--amber)}
+  .tpl-row{display:flex;gap:7px;flex-wrap:wrap;margin:6px 0 10px}
+  .tpl-btn{font-size:11.5px;padding:4px 9px;border-radius:7px;border:1px solid var(--line2);background:var(--panel2);color:#9fc6ff;cursor:pointer;font-family:inherit}
+  .tpl-btn:hover{border-color:var(--acc);background:#16243a}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 15px;border-radius:9px;border:1px solid var(--line);
+      background:var(--panel);color:var(--fg);font-size:13px;cursor:pointer;font-family:inherit;transition:.15s}
+  .btn:hover{border-color:var(--acc)}
+  .btn.primary{background:linear-gradient(135deg,#1f6feb,#a371f7);border:none;font-weight:650;color:#fff}
+  .btn.primary:disabled{opacity:.55;cursor:not-allowed}
+  .btn.sm{padding:5px 10px;font-size:11.5px}
+  .btn.danger{border-color:rgba(248,81,73,.42);color:#ff9d97;background:rgba(248,81,73,.08)}
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+  .sub-box{border:1px solid var(--line2);border-radius:10px;background:var(--panel2);padding:12px;margin-bottom:12px}
+  .sub-box h3{margin:0 0 8px;font-size:12px;color:var(--cyan);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .asset-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-bottom:8px}
+  .asset-item{background:#0b111b;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:11.5px}
+  .asset-item .an{font-weight:650;color:var(--fg);display:flex;justify-content:space-between;gap:6px}
+  .asset-item .ad{color:var(--muted);margin-top:3px;line-height:1.4;word-break:break-word}
+  .qc-bar{padding:8px 12px;border-radius:9px;border:1px solid var(--line2);background:#0a1019;font-size:12px;margin:8px 0}
+  .qc-bar.ok{border-color:rgba(63,185,80,.45)}
+  .qc-bar.bad{border-color:rgba(248,81,73,.5)}
+  .shot-ed{border:1px solid var(--line2);background:#0b111b;border-radius:9px;padding:10px 12px;margin-bottom:9px}
+  .shot-ed .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:7px}
+  .jobbar{height:12px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;overflow:hidden;margin:8px 0}
+  .jobfill{height:100%;width:0;border-radius:7px;transition:width .4s;background:linear-gradient(90deg,#eba852,#58a6ff,#a371f7)}
+  .jobstage{font-size:11.5px;color:var(--muted)}
+  .logbox{background:#080c12;border:1px solid var(--line2);border-radius:9px;padding:10px 12px;height:185px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+  .logbox .ln{white-space:pre-wrap;word-break:break-word;color:#9fb0c4;margin-bottom:2px}
+  .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}
+  .shot{background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:11px 13px}
+  .shot .hd{display:flex;align-items:center;gap:7px;margin-bottom:6px;flex-wrap:wrap}
+  .shot .kind{font-size:10.5px;padding:2px 7px;border-radius:6px;background:#1b2a3d;color:var(--cyan);font-weight:650;text-transform:uppercase}
+  .shot .tm{font-size:11px;color:var(--dim)}
+  .shot textarea{min-height:112px;font-size:12px;line-height:1.5;resize:vertical}
+  .shot .ft{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:11px;color:var(--dim)}
+  .vids{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:12px}
+  .vid{background:var(--panel2);border:1px solid var(--line2);border-radius:11px;overflow:hidden;display:flex;flex-direction:column}
+  .vid video{width:100%;display:block;background:#000;aspect-ratio:16/9;object-fit:contain}
+  .vid video.v916{aspect-ratio:9/16;max-height:280px;background:#05070c}
+  .vid .vm-body{padding:9px 11px;display:flex;flex-direction:column;gap:5px}
+  .vid .vt{font-size:13px;font-weight:650}
+  .vid .vtags{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .vid .m{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:6px;align-items:center;border-top:1px dashed var(--line2);padding-top:6px}
+  .vid .m a{color:var(--acc);text-decoration:none}
+  .btn-del{border:1px solid rgba(248,81,73,.42);background:rgba(248,81,73,.08);color:#ff9d97;border-radius:6px;padding:2px 7px;font-size:10.5px;cursor:pointer;font-family:inherit}
+  .tag{font-size:10.5px;padding:1px 7px;border-radius:5px;background:rgba(63,185,80,.14);color:var(--ok)}
+  .tag.style{background:rgba(235,168,82,.14);color:var(--amber)}
+  .st{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600}
+  .st.queued,.st.running{background:rgba(227,179,65,.15);color:var(--warn)}
+  .st.succeeded,.st.done{background:rgba(63,185,80,.15);color:var(--ok)}
+  .st.failed,.st.error{background:rgba(248,81,73,.15);color:var(--fail)}
+  .st.cancelled{background:rgba(133,149,171,.15);color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line2);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase}
+  .right-col{display:flex;flex-direction:column;gap:16px;min-width:0}
+  .right-col .card{margin-bottom:0}
+  .preset-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:8px}
+  .preset-btn{background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:6px 8px;cursor:pointer;text-align:left;color:var(--fg);font-family:inherit}
+  .preset-btn.on{border-color:var(--cyan);background:rgba(57,197,207,.12)}
+  .preset-btn .pt{font-size:11px;font-weight:650}
+  .preset-btn .ps,.preset-btn .pe{font-size:10px;color:var(--muted)}
+  .preset-btn .pe{color:var(--amber);font-weight:600}
+  .eta-bar{font-size:11px;color:var(--amber);background:rgba(235,168,82,.08);border:1px dashed rgba(235,168,82,.35);border-radius:8px;padding:5px 9px;margin-bottom:8px}
+  .gal-filters{display:flex;gap:5px;flex-wrap:wrap}
+  .gal-filters button{padding:3px 9px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:11px;cursor:pointer;font-family:inherit}
+  .gal-filters button.on{border-color:var(--acc);color:var(--fg);background:rgba(88,166,255,.15)}
+  .gal-pager{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;color:var(--muted)}
+  .gal-pager button{padding:4px 9px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);font-size:11.5px;cursor:pointer;font-family:inherit}
+  .gal-pager button.on{border-color:var(--acc);background:rgba(88,166,255,.18)}
+  .gal-pager select{width:auto;padding:3px 7px;font-size:11.5px}
+  .empty{color:var(--dim);font-size:12px;padding:14px;text-align:center;grid-column:1/-1}
+  .toast{position:fixed;right:22px;bottom:22px;padding:11px 16px;border-radius:10px;background:var(--panel);border:1px solid var(--line);
+      font-size:12.5px;z-index:100;transform:translateY(80px);opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{transform:translateY(0);opacity:1}
+  .q-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:5px 0 6px}
+  .q-card{position:relative;background:rgba(10,16,24,.82);border:1px solid var(--line2);border-radius:8px;padding:6px 8px;overflow:hidden;transition:border-color .3s ease}
+  .q-card.is-cur{border-color:rgba(57,197,207,.65);box-shadow:0 0 12px rgba(57,197,207,.12)}
+  .q-card.is-zero{opacity:.68}
+  .q-top{display:flex;align-items:center;gap:5px;margin-bottom:5px;font-size:11px;font-variant-numeric:tabular-nums}
+  .q-dot{width:7px;height:7px;border-radius:50%;flex:0 0 7px;background:var(--dim)}
+  .q-dot.ok{background:var(--ok);box-shadow:0 0 7px rgba(63,185,80,.75)}
+  .q-dot.low{background:var(--warn);box-shadow:0 0 7px rgba(227,179,65,.7)}
+  .q-dot.zero{background:var(--fail)}
+  .q-dot.pulse{animation:qPulse 1.6s ease-in-out infinite}
+  .q-name{font-weight:650;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  .q-val{font-weight:700;color:var(--fg);font-size:11.5px}
+  .q-ico{font-size:10px;opacity:.85}
+  .q-track{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;position:relative}
+  .q-fill{height:100%;border-radius:99px;position:relative;transition:width .85s cubic-bezier(.22,1,.36,1);overflow:hidden}
+  .q-fill.ok{background:linear-gradient(90deg,#1f9d78,#39c5cf)}
+  .q-fill.low{background:linear-gradient(90deg,#d97706,#e3b341)}
+  .q-fill.zero{background:rgba(248,81,73,.45)}
+  .q-fill.shim::after,.q-grid.loading .q-fill::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);animation:qShim 1.4s linear infinite}
+  @keyframes qShim{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+  @keyframes qPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.38);opacity:.65}}
+  .h3-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle;background:var(--dim)}
+  .h3-dot.on{background:var(--ok);box-shadow:0 0 8px rgba(63,185,80,.8);animation:qPulse 1.6s ease-in-out infinite}
+  .h3-bar{height:4px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin:5px 0}
+  .h3-bar>i{display:block;height:100%;background:linear-gradient(90deg,#eba852,#39c5cf);transition:width .7s ease;position:relative}
+  .sys-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
+  .sys-tile{display:flex;align-items:center;gap:10px;background:rgba(10,16,24,.82);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;position:relative;overflow:hidden}
+  .sys-tile.live{border-color:rgba(57,197,207,.35)}
+  .sys-tile.standby::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(57,197,207,.06),transparent);animation:qShim 2.8s linear infinite}
+  .sys-ring{width:48px;height:48px;flex:0 0 48px;transform:rotate(-90deg)}
+  .sys-ring circle{fill:none;stroke-width:5;stroke-linecap:round}
+  .sys-ring .bg{stroke:rgba(255,255,255,.08)}
+  .sys-ring .fg{stroke:#39c5cf;transition:stroke-dashoffset .9s cubic-bezier(.22,1,.36,1),stroke .4s ease}
+  .sys-ring .fg.warn{stroke:#e3b341}
+  .sys-ring .fg.hot{stroke:#f85143}
+  .sys-ring .fg.idle{stroke:rgba(133,149,171,.35);animation:qPulse 2.2s ease-in-out infinite}
+  .sys-meta{min-width:0;flex:1}
+  .sys-lbl{font-size:10.5px;color:var(--muted);letter-spacing:.3px;display:flex;align-items:center;gap:5px}
+  .sys-num{font-size:16px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--fg);line-height:1.25}
+  .sys-sub{font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pipe-wrap{margin-top:12px;padding:12px 14px;border-radius:12px;background:linear-gradient(180deg,rgba(13,21,32,.9),rgba(9,14,22,.92));border:1px solid rgba(57,197,207,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+  .pipe-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .pipe-head .pipe-title{font-size:12.5px;font-weight:700;color:var(--fg);letter-spacing:.2px}
+  .pipe-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pipe-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;font-size:10.5px;font-weight:600;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:var(--muted);font-variant-numeric:tabular-nums}
+  .pipe-pill.cyan{color:#7ee8ef;border-color:rgba(57,197,207,.35);background:rgba(57,197,207,.1)}
+  .pipe-pill.amber{color:#f5d07a;border-color:rgba(235,168,82,.35);background:rgba(235,168,82,.1)}
+  .pipe-pill.ok{color:#9ee6a9;border-color:rgba(63,185,80,.38);background:rgba(63,185,80,.1)}
+  .pipe-pill.fail{color:#ffaba6;border-color:rgba(248,81,73,.4);background:rgba(248,81,73,.12)}
+  .pipe-right{margin-left:auto;display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums}
+  .pipe-head .pipe-stage{font-size:11px;color:#8fe8ee;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pipe-head .pipe-pct{font-size:18px;font-weight:800;line-height:1;background:linear-gradient(90deg,#5ce1e6,#eba852);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .pipe-rail-wrap{position:relative;padding:2px 0 4px}
+  .pipe-rail-bg{position:absolute;left:7%;right:7%;top:15px;height:3px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+  .pipe-rail-fill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#3fb950,#39c5cf,#eba852);transition:width .8s cubic-bezier(.22,1,.36,1);position:relative;overflow:hidden;box-shadow:0 0 10px rgba(57,197,207,.45)}
+  .pipe-rail-fill.run::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent);animation:qShim 1.5s linear infinite}
+  .pipe-steps{position:relative;z-index:1;display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .pipe-step{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;min-width:0}
+  .p-node{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--dim);background:#0f1722;border:2px solid rgba(133,149,171,.28);transition:all .35s ease;position:relative}
+  .p-lbl{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;transition:color .3s ease}
+  .p-time{font-size:10px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;color:rgba(133,149,171,.5);background:rgba(255,255,255,.03);border-radius:4px;padding:1px 5px;min-height:16px;line-height:1.4}
+  .pipe-step.done .p-time{color:#7bd88d;background:rgba(63,185,80,.08)}
+  .pipe-step.active .p-time{color:#7ee8ef;background:rgba(57,197,207,.12);font-weight:650}
+  .pipe-step.fail .p-time{color:#ffaba6;background:rgba(248,81,73,.12)}
+  .pipe-step.done .p-node{color:#05220e;background:linear-gradient(135deg,#3fb950,#5ee389);border-color:#5ee389;box-shadow:0 0 10px rgba(63,185,80,.38)}
+  .pipe-step.done .p-lbl{color:#9be6ab;font-weight:600}
+  .pipe-step.active .p-node{color:#032026;background:linear-gradient(135deg,#39c5cf,#7cf0f6);border-color:#b2f8fc;box-shadow:0 0 0 5px rgba(57,197,207,.16),0 0 18px rgba(57,197,207,.65);animation:pipeGlow 1.8s ease-in-out infinite}
+  .pipe-step.active .p-lbl{color:#e6f9fb;font-weight:700}
+  .pipe-step.fail .p-node{color:#fff;background:#f85143;border-color:#ffa198;box-shadow:0 0 12px rgba(248,81,73,.55)}
+  .pipe-step.fail .p-lbl{color:#ffaba6;font-weight:650}
+  @keyframes pipeGlow{0%,100%{box-shadow:0 0 0 4px rgba(57,197,207,.15),0 0 14px rgba(57,197,207,.55)}50%{box-shadow:0 0 0 7px rgba(57,197,207,.24),0 0 22px rgba(57,197,207,.85)}}
+  .pipe-bar{height:4px;border-radius:99px;background:rgba(255,255,255,.06);overflow:hidden;margin-top:10px}
+  .pipe-bar>i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#1f9d78,#39c5cf,#eba852);transition:width .75s cubic-bezier(.22,1,.36,1);position:relative;overflow:hidden}
+  .pipe-bar>i.run::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);animation:qShim 1.5s linear infinite}
+  .sr-box{margin-top:10px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#070c14;box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+  .sr-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 12px;background:rgba(255,255,255,.03);border-bottom:1px solid rgba(255,255,255,.06);font-size:11.5px}
+  .sr-dots{display:inline-flex;gap:5px;margin-right:2px}
+  .sr-dots i{width:8px;height:8px;border-radius:50%;display:block;opacity:.75}
+  .sr-dots i:nth-child(1){background:#f85143}.sr-dots i:nth-child(2){background:#e3b341}.sr-dots i:nth-child(3){background:#3fb950}
+  .sr-file{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;color:#7ee8ef;background:rgba(57,197,207,.1);border:1px solid rgba(57,197,207,.24);padding:1px 6px;border-radius:5px}
+  .sr-badge{font-size:10.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .sr-acts{margin-left:auto;display:flex;gap:6px}
+  .sr-log{padding:8px 12px;max-height:140px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.8px;line-height:1.55;color:#a9bbd0;transition:max-height .25s ease}
+  .sr-log.collapsed{display:none}
+  .sr-log.expanded{max-height:320px}
+  .sr-log .ln{white-space:pre-wrap;word-break:break-all;padding:1px 6px;border-left:2px solid transparent;border-radius:2px}
+  .sr-log .ln.warn{color:#f5c96a;border-left-color:#e3b341;background:rgba(227,179,65,.06)}
+  .sr-log .ln.ok{color:#8be29a;border-left-color:#3fb950;background:rgba(63,185,80,.06)}
+  .sr-log .ln.empty{color:var(--dim);font-family:inherit;font-size:11px;text-align:center;padding:10px 6px}
+  @media(max-width:1120px){.grid{grid-template-columns:1fr}.style-grid{grid-template-columns:repeat(2,1fr)}.preset-grid{grid-template-columns:repeat(2,1fr)}.sys-grid{grid-template-columns:repeat(2,1fr)}.pipe-rail-bg{display:none}.pipe-steps{grid-template-columns:repeat(4,1fr);gap:10px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>AI 短剧工坊 <span style="color:var(--amber);font-size:13px">· 通用短剧生产线</span></h1>
+      <div class="sub">剧集 → 角色/场景/道具资产锁 → 分镜七段式提示词 → Kaggle 双 T4（Wan2.2 / Kandinsky 6 / MiniMax-H3）→ 配音 / BGM / 字幕成片</div>
+    </div>
+    <span class="badge" id="kgBadge"><span class="dot"></span><span id="kgBadgeText">检查中…</span></span>
+    <div class="nav">
+      <div class="console-switch" aria-label="控制台切换">
+        <span class="cs-btn active"><span class="cs-dot on"></span>☁ Kaggle 双 T4</span>
+        <a class="cs-btn" id="switch3090Btn" href="/3090"><span class="cs-dot on" id="rtxPeerDot"></span>⚡ RTX 3090 满血</a>
+      </div>
+      <a href="javascript:void(0)" onclick="openAccounts()">⚙ Kaggle 账号管理</a>
+    </div>
+  </header>
+
+  <div class="card" style="padding:10px 14px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <b style="font-size:12px">📧 成片邮件同步（QQ 邮箱）</b>
+      <span id="mailState" style="color:var(--muted);font-size:12px">未配置</span>
+      <button type="button" class="btn sm" onclick="mailToggle()">设置</button>
+      <button type="button" class="btn sm" onclick="mailSendLatest()">发送最新一条</button>
+      <span style="color:var(--dim);font-size:11px;margin-left:auto">📱 手机看片：<code id="lanUrl" style="color:var(--cyan)">—</code></span>
+      <button type="button" class="btn sm" onclick="copyLan()">复制</button>
+      <button type="button" class="btn sm" onclick="openFolder()">📂 成片目录</button>
+    </div>
+    <div id="mailBox" style="display:none;margin-top:10px" class="row">
+      <label class="fld"><span class="lb">QQ 邮箱</span><input id="mailUser" placeholder="123456@qq.com"></label>
+      <label class="fld"><span class="lb">SMTP 授权码</span><input id="mailCode" type="password" placeholder="不是登录密码"></label>
+      <label class="fld"><span class="lb">收件人（留空=自己）</span><input id="mailTo" placeholder="123456@qq.com"></label>
+      <label class="fld" style="flex:0 0 auto"><span class="lb">自动发送</span>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding-top:8px">
+          <input type="checkbox" id="mailEnabled" checked style="width:auto"> 自动同步成片
+        </label>
+      </label>
+    </div>
+    <div id="mailActions" style="display:none;margin-top:6px;gap:8px" class="actions">
+      <button type="button" class="btn sm primary" onclick="mailSave(true)">保存并测试</button>
+      <button type="button" class="btn sm" onclick="mailSave(false)">仅保存</button>
+    </div>
+  </div>
+
+  <div id="kgAccountBar" class="kg-abar"></div>
+
+  <div class="card" style="padding:10px 14px" id="sysCard">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <b style="font-size:12px">🖥 云端 Kaggle 服务器监控</b>
+      <span id="sysBadge" style="font-size:11px;color:var(--dim)"><span class="h3-dot"></span>检测中…</span>
+      <span id="sysNote" style="font-size:11px;color:var(--muted);margin-left:auto">5s 自动同步</span>
+    </div>
+    <div class="sys-grid" id="sysGrid"></div>
+    <div class="pipe-wrap" id="pipeWrap">
+      <div class="pipe-head">
+        <span class="pipe-title" id="pipeTitle">流水线 · 等待任务</span>
+        <span class="pipe-pills" id="pipePills"></span>
+        <div class="pipe-right">
+          <span class="pipe-stage" id="pipeStage">尚未提交</span>
+          <span class="pipe-pct" id="pipePct">0%</span>
+        </div>
+      </div>
+      <div class="pipe-rail-wrap">
+        <div class="pipe-rail-bg"><div class="pipe-rail-fill" id="pipeRail"></div></div>
+        <div class="pipe-steps" id="pipeSteps"></div>
+      </div>
+      <div class="pipe-bar"><i id="pipeFill" style="width:0%"></i></div>
+    </div>
+    <div class="sr-box" id="srPanel">
+      <div class="sr-head">
+        <span class="sr-dots"><i></i><i></i><i></i></span>
+        <b style="font-size:11.5px;color:var(--fg)">SeedVR2 超分终端</b>
+        <span class="sr-file">sr.log</span>
+        <span class="sr-badge" id="srBadge">待进入 Stage 6 · 1080p 超分</span>
+        <div class="sr-acts">
+          <button type="button" class="btn sm" style="padding:2px 8px;font-size:10.5px" onclick="toggleSrLog()" id="srToggleBtn">展开</button>
+          <button type="button" class="btn sm" style="padding:2px 8px;font-size:10.5px" onclick="refreshSrLog()">拉取归档</button>
+        </div>
+      </div>
+      <div class="sr-log" id="srLog"><div class="ln empty">进入 1080p 超分阶段后自动实时回传（北京时间 UTC+8），任务结束后归档至本地 state/sr_logs/</div></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- 左列：剧集工坊 + 快速自由剧本 -->
+    <div class="card">
+      <h2>① 短剧创作台</h2>
+      <div class="mode-tabs">
+        <button type="button" class="mode-tab on" id="tabDrama" onclick="switchTab('drama')">🎭 剧集工坊（资产锁 + 分镜）</button>
+        <button type="button" class="mode-tab" id="tabCustom" onclick="switchTab('custom')">🎬 快速自由剧本</button>
+      </div>
+
+      <div style="font-size:11.5px;color:var(--muted);margin-bottom:5px">影像风格预设（联动提示词尾串与本地 ffmpeg 调色）</div>
+      <div class="style-grid" id="styleGrid"></div>
+      <div class="style-desc" id="styleDesc">加载风格说明…</div>
+
+      <!-- 剧集工坊 -->
+      <div id="dramaBox">
+        <div class="sub-box">
+          <h3>📁 剧集项目 <span style="flex:1"></span>
+            <button type="button" class="btn sm" onclick="toggleNewProj()">＋ 新建剧集 / 一句话生成</button>
+            <button type="button" class="btn sm danger" onclick="deleteCurProject()">删除项目</button>
+          </h3>
+          <div class="row">
+            <label class="fld" style="flex:2"><span class="lb">选择剧集</span>
+              <select id="projSel" onchange="selectProject(this.value)"></select>
+            </label>
+            <label class="fld"><span class="lb">生成引擎</span>
+              <select id="projEngineSel" onchange="onDramaEngineChange()">
+                <option value="wan22">Wan2.2（双 T4 + 配音/BGM）</option>
+                <option value="kandinsky6">Kandinsky 6（原生音画）</option>
+                <option value="minimax_h3">MiniMax-H3 · 最高画质（Q5_0 · 20步 · 双卡并行）</option>
+                <option value="minimax_h3_medium">MiniMax-H3 · 中等均衡（Q4_K · 8步Turbo · 双卡并行）</option>
+              </select>
+            </label>
+            <label class="fld"><span class="lb">分集</span>
+              <select id="epSel" onchange="selectEpisode(this.value)"></select>
+            </label>
+          </div>
+          <div id="newProjBox" style="display:none;border-top:1px dashed var(--line);padding-top:10px;margin-top:6px">
+            <div class="row">
+              <label class="fld"><span class="lb">剧集标题</span><input id="npTitle" type="text" placeholder="如：豪门归来 / 午夜证物"></label>
+              <label class="fld" style="max-width:160px"><span class="lb">题材</span>
+                <select id="npGenre">
+                  <option value="urban_ceo">都市豪门 / 反转</option>
+                  <option value="revenge">复仇逆袭 / 打脸</option>
+                  <option value="suspense">悬疑反转 / 推理</option>
+                  <option value="romance">甜虐情感 / 重逢</option>
+                  <option value="costume">古风权谋 / 虐恋</option>
+                </select>
+              </label>
+              <label class="fld" style="max-width:110px"><span class="lb">镜数</span><input id="npShots" type="number" value="5" min="3" max="12"></label>
+            </div>
+            <label class="fld"><span class="lb">一句话灵感（自动拆出角色锁、场景锁、黄金 3 秒分镜；配置 OPENAI_API_KEY / VIDEO_LLM_API_KEY 时自动走 LLM）</span>
+              <input id="npIdea" type="text" placeholder="例：隐忍三年的前首席法务在雨夜董事局甩出股权转让底牌，当场逆转局面">
+            </label>
+            <div class="actions">
+              <button type="button" class="btn sm primary" onclick="createProject()">✨ 创建并生成第 1 集分镜</button>
+              <button type="button" class="btn sm" onclick="toggleNewProj()">取消</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 资产锁 -->
+        <div class="sub-box">
+          <h3>🔒 资产锁（角色 / 场景 / 道具 · 跨镜防崩脸换衣）<span style="flex:1"></span>
+            <button type="button" class="btn sm" onclick="toggleAssetForm()">＋ 添加资产</button>
+          </h3>
+          <div id="assetList" class="asset-list"><div class="empty">加载中…</div></div>
+          <div id="assetForm" style="display:none;border-top:1px dashed var(--line);padding-top:8px">
+            <div class="row">
+              <label class="fld" style="max-width:120px"><span class="lb">类型</span>
+                <select id="afKind">
+                  <option value="characters">角色</option>
+                  <option value="scenes">场景</option>
+                  <option value="props">道具</option>
+                </select>
+              </label>
+              <label class="fld"><span class="lb">名称</span><input id="afName" type="text" placeholder="如：林晚 / 顶层董事局 / 合同"></label>
+              <label class="fld" style="max-width:120px"><span class="lb">性别(角色)</span>
+                <select id="afGender"><option value="female">女</option><option value="male">男</option></select>
+              </label>
+              <label class="fld"><span class="lb">配音音色(角色)</span><select id="afVoice"></select></label>
+            </div>
+            <label class="fld"><span class="lb">英文锚点描述（角色外貌服装 / 场景空间光线 / 道具外观）</span>
+              <input id="afDesc" type="text" placeholder="a poised 27-year-old Chinese woman, sleek low ponytail, ivory blazer">
+            </label>
+            <div class="actions">
+              <button type="button" class="btn sm primary" onclick="saveAsset()">保存资产</button>
+              <button type="button" class="btn sm" onclick="toggleAssetForm()">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 音频 / BGM 选项 -->
+        <div class="row">
+          <label class="fld"><span class="lb">默认配音音色（未绑定角色时兜底）</span><select id="ttsVoiceSel"></select></label>
+          <label class="fld" style="max-width:120px"><span class="lb">语速</span>
+            <select id="ttsRateSel">
+              <option value="-8%">偏慢 -8%</option>
+              <option value="-2%" selected>自然 -2%</option>
+              <option value="+5%">明快 +5%</option>
+              <option value="+12%">快节奏 +12%</option>
+            </select>
+          </label>
+          <label class="fld"><span class="lb">背景氛围 BGM（离线无版权合成）</span><select id="bgmMoodSel"></select></label>
+        </div>
+        <div class="row" style="align-items:center;margin-bottom:6px">
+          <label class="chk"><input type="checkbox" id="ttsEnabledIn" checked> 开启中文配音（edge-tts 多角色）</label>
+          <label class="chk"><input type="checkbox" id="bgmEnabledIn" checked> 开启 BGM 铺底（有人声自动压低）</label>
+        </div>
+
+        <div id="qcBar" class="qc-bar">点击「编译七段式提示词 &amp; 质检」查看 P0 门禁评分…</div>
+
+        <div class="actions" style="margin-bottom:8px">
+          <button type="button" class="btn sm" onclick="addShot()">＋ 添加镜头</button>
+          <button type="button" class="btn sm" onclick="saveEpisode()">💾 保存分集</button>
+          <button type="button" class="btn sm" onclick="compileDrama()">🔍 编译七段式 &amp; QC 质检</button>
+          <button type="button" class="btn primary" id="dramaGenBtn" onclick="submitDrama()">🚀 提交本集生成</button>
+        </div>
+        <div id="shotEditor"></div>
+      </div>
+
+      <!-- 自由剧本快速模式 -->
+      <div id="customBox" style="display:none">
+        <div class="row">
+          <label class="fld" style="flex:2"><span class="lb">短片标题</span>
+            <input type="text" id="customTitle" placeholder="如：雨夜重逢 / 董事局反转">
+          </label>
+          <label class="fld" style="max-width:140px"><span class="lb">单镜时长(s)</span>
+            <input type="number" id="clipSecIn" value="4" min="2" max="12" step="0.5">
+          </label>
+        </div>
+        <div class="tpl-row">
+          <span style="font-size:11px;color:var(--dim);align-self:center">爆款模板：</span>
+          <button type="button" class="tpl-btn" onclick="applyTpl('ceo_reversal')">都市董事局反转</button>
+          <button type="button" class="tpl-btn" onclick="applyTpl('drama_hook')">雨夜重逢钩子</button>
+          <button type="button" class="tpl-btn" onclick="applyTpl('cinema_noir')">午夜悬疑信件</button>
+        </div>
+        <label class="fld"><span class="lb">分镜描述（一行一镜，最多 12 镜；支持中文自动转英文或直接写英文）</span>
+          <textarea id="customText" rows="5" placeholder="例：&#10;特写一只手把黑色合同狠狠拍在玻璃桌上，男人手僵住&#10;近景女人眼神冰冷抬头直视对方&#10;男人瞳孔骤缩咬紧牙关后退"></textarea>
+        </label>
+        <label class="fld"><span class="lb">台词（一行一镜，与上面一一对应；保留空行可表示某镜无台词！）</span>
+          <textarea id="customLines" rows="4" placeholder="例：&#10;&#10;这份合同，今天作废。&#10;你敢当众撕破脸？"></textarea>
+        </label>
+        <div class="actions" style="margin-bottom:10px">
+          <button type="button" class="btn sm" onclick="enhanceCustom()">✨ 一键润色预览提示词</button>
+          <label class="fld" style="margin:0;max-width:220px">
+            <select id="customStrategySel">
+              <option value="minimax_h3_comfy">MiniMax-H3 · 最高画质（Q5_0 · 20步 · 双卡）</option>
+              <option value="minimax_h3_medium">MiniMax-H3 · 中等均衡（Q4_K · 8步Turbo · 双卡）</option>
+              <option value="i2v_keyframe" selected>锁脸关键帧 + I2V（推荐 · FLUX.2 → Wan2.2-5B-Turbo）</option>
+              <option value="parallel">并行 · 双 T4（纯 T2V）</option>
+              <option value="quality_a14b">冲画质 · A14B GGUF</option>
+              <option value="pipeline">流水线 · 采样/解码</option>
+            </select>
+          </label>
+          <button type="button" class="btn primary" id="genBtn" onclick="startCustomGen()">🎬 生成自由剧本视频</button>
+        </div>
+      </div>
+
+      <!-- 公共画幅 / 分辨率 / 预设 -->
+      <div style="font-size:11.5px;color:var(--muted);margin:10px 0 5px">画质预设 &amp; 画幅参数</div>
+      <div class="preset-grid" id="presetGrid"></div>
+      <div class="eta-bar" id="etaBar">当前预计耗时：—</div>
+      <div class="row">
+        <label class="fld"><span class="lb">画幅</span>
+          <select id="aspectSel" onchange="onAspectChange()">
+            <option value="9:16" selected>9:16 竖屏短剧</option>
+            <option value="16:9">16:9 横屏电影</option>
+          </select>
+        </label>
+        <label class="fld"><span class="lb">分辨率</span><select id="resSel" onchange="renderPresets()"></select></label>
+        <label class="fld"><span class="lb">帧数 @24fps</span>
+          <select id="framesSel" onchange="renderPresets()">
+            <option value="49">2.0s · 49 帧</option>
+            <option value="81" selected>3.4s · 81 帧</option>
+            <option value="121">5.0s · 121 帧</option>
+          </select>
+        </label>
+        <label class="fld"><span class="lb">步数</span>
+          <select id="stepsSel" onchange="renderPresets()">
+            <option value="20">20 步</option>
+            <option value="24" selected>24 步</option>
+            <option value="30">30 步</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="align-items:center">
+        <label class="fld" style="max-width:140px"><span class="lb">随机种子(-1随机)</span><input type="number" id="seedIn" value="-1"></label>
+        <label class="chk" id="letterboxWrap"><input type="checkbox" id="letterboxIn"> 2.39:1 宽银幕电影黑边（仅 16:9）</label>
+        <span class="jobstage" id="jobStage" style="margin-left:auto"></span>
+      </div>
+      <div class="jobbar"><div class="jobfill" id="jobFill"></div></div>
+      <div class="jobstage" id="jobHint" style="color:var(--dim)"></div>
+    </div>
+
+    <!-- 右列：Kaggle 云端算力 / 账号切换 / 多引擎 / 作品库 -->
+    <div class="right-col">
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+          <h2 style="margin:0">Kaggle 算力与账号切换流水线</h2>
+          <button type="button" class="btn sm" onclick="window.KG_ACCOUNT_BAR && KG_ACCOUNT_BAR.openManager('list')">⚙ 管理 / 切换账号</button>
+        </div>
+        <div class="row" style="margin-bottom:8px;align-items:flex-start">
+          <div style="flex:1.5"><div class="lb" style="color:var(--muted);font-size:11px">视频 Kernel</div><div id="kgKernel" style="font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis">—</div></div>
+          <div style="flex:1.1"><div class="lb" style="color:var(--muted);font-size:11px">当前账号 / 类型</div><div id="kgCred" style="font-weight:600;font-size:12.5px">—</div></div>
+          <div style="flex:.8"><div class="lb" style="color:var(--muted);font-size:11px">状态</div><div id="kgState" style="font-weight:600;font-size:12.5px">—</div></div>
+        </div>
+
+        <div style="padding:9px 10px;border-radius:9px;border:1px solid rgba(57,197,207,.32);background:rgba(57,197,207,.04);margin-bottom:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+            <span style="font-size:12px;font-weight:650;color:var(--cyan)">⚡ GPU 额度与凭证续约</span>
+            <button type="button" class="btn sm" id="quotaBtn" onclick="refreshQuota()">刷新额度</button>
+          </div>
+          <div id="quotaViz" class="q-grid"></div>
+        </div>
+
+        <div class="logbox" id="kgLog"><div class="ln" style="color:var(--dim)">等待日志…</div></div>
+        <div id="mailLastLine" style="margin-top:5px;font-size:11px;color:var(--muted)"></div>
+      </div>
+
+      <div class="card" id="h3Card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <h2 style="margin:0">🧠 MiniMax-H3（ComfyUI · 无头双 T4）</h2>
+          <span id="h3Badge" style="font-size:11px;color:var(--dim)">检查中…</span>
+        </div>
+        <div id="h3Info" style="font-size:11.5px;color:var(--muted);line-height:1.55">读取中…</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:7px 0">
+          <button type="button" class="btn sm primary" onclick="h3SubmitDrama()">生成当前剧集(H3)</button>
+        </div>
+        <div id="h3Jobs" style="font-size:11px;color:var(--muted)">暂无 H3 任务</div>
+      </div>
+
+      <div class="card" id="galleryCard">
+        <h2>
+          🎬 作品库 <span id="galleryCount" style="text-transform:none;letter-spacing:0;color:var(--dim);font-weight:400"></span>
+          <span class="spacer"></span>
+          <span class="gal-filters" id="galFilters">
+            <button type="button" class="on" onclick="setGalFilter('all')">全部</button>
+            <button type="button" onclick="setGalFilter('drama')">剧集</button>
+            <button type="button" onclick="setGalFilter('custom')">自由剧本</button>
+            <button type="button" onclick="setGalFilter('native')">原生音画</button>
+          </span>
+        </h2>
+        <div class="vids" id="gallery"><div class="empty">还没有成片</div></div>
+        <div class="gal-pager" id="galPager" style="display:none"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>② 分镜七段式提示词预览 <span id="planMeta" style="text-transform:none;letter-spacing:0;color:var(--dim);font-weight:400"></span></h2>
+    <div class="shots" id="shots"><div class="empty">点击「编译七段式 &amp; QC 质检」或自由剧本「一键润色预览」查看各引擎最终英文提示词</div></div>
+  </div>
+
+  <div class="card">
+    <h2>
+      ③ 任务记录
+      <span class="spacer"></span>
+      <button type="button" class="btn sm" onclick="reconcileJobs()">↻ 同步卡住任务</button>
+    </h2>
+    <div id="ckptBar" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:9px;border:1px dashed rgba(235,168,82,.55);background:rgba(235,168,82,.06);font-size:11.5px"></div>
+    <div id="jobList"><div class="empty">暂无任务</div></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/account_bar.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TAB = 'drama', STYLE = 'cn_drama', STYLES = [], STYLE_MAP = {}, META = {};
+let PROJECTS = [], CUR_PROJ = null, CUR_EP = null, CUSTOM_SCENES = [], INIT_CFG = false, JOBS = [];
+let GAL_FILTER = 'all', GAL_SIG = '', GAL_DATA = [], GAL_PAGE = 1, GAL_PAGE_SIZE = 4;
+let _quotaTimer = null;
+
+const RES_OPTIONS = {
+  '16:9': [['832x480','832×480（均衡）'],['640x384','640×384（快）'],['1280x704','1280×704（720p）']],
+  '9:16': [['480x832','480×832（竖屏均衡）'],['384x640','384×640（竖屏快）'],['704x1280','704×1280（竖屏720p）']]
+};
+const QUALITY_PRESETS = [
+  {id:'p_fast', tag:'极速验证', tier:'640', res16:'640x384', res9:'384x640', frames:49, steps:20, eta:'6–8 分'},
+  {id:'p_prev', tag:'快速预览', tier:'640', res16:'640x384', res9:'384x640', frames:81, steps:20, eta:'10–12 分'},
+  {id:'p_def',  tag:'默认均衡', tier:'832', res16:'832x480', res9:'480x832', frames:81, steps:24, eta:'36–39 分'},
+  {id:'p_720',  tag:'高清 720p', tier:'1280', res16:'1280x704', res9:'704x1280', frames:81, steps:24, eta:'1.1–1.3 h'}
+];
+const TEMPLATES = {
+  ceo_reversal: {
+    title: '董事局反转',
+    linesCn: ['', '这份合同，今天作废。', '你确定要跟我撕破脸？', '三年前的账，今天一笔算清。', '从今天起，轮到我出牌。'],
+    lines: [
+      '特写一只手把黑色股权文件夹狠狠拍在玻璃桌上，男人手僵住',
+      '近景女总裁微微抬头眼神冰冷坚定直视对方',
+      '男人瞳孔骤缩咬紧牙关后退一步',
+      '过肩镜头她冷静翻开股权转让书推向桌对面',
+      '拉远定格落地窗外暴雨霓虹闪烁两人冷暖对峙'
+    ]
+  },
+  drama_hook: {
+    title: '雨夜重逢',
+    linesCn: ['', '……你回来了。', '这把钥匙，你还留着？', '我们都回不去了。'],
+    lines: [
+      'Extreme close-up on a woman hand freezing over a rain-streaked glass door under amber lobby glow',
+      'Medium two-shot in a dim urban cafe, a man in a charcoal overcoat turns slowly locking eyes with her',
+      'Over-the-shoulder shot, she sets a worn brass key on the marble table, tense silence between them',
+      'Slow pull-back wide shot as neon rain streaks across the window behind them'
+    ]
+  },
+  cinema_noir: {
+    title: '午夜录音笔',
+    linesCn: ['', '这声音……怎么可能是他？', '别按下一段。', '你到底是谁？'],
+    lines: [
+      'Macro extreme close-up of a silver voice recorder blinking red on a dark wooden floor',
+      'Close-up on a female reporter lifting the recorder, eyes widening in disbelief under cool overhead light',
+      'Low-angle shot of a man in a wet navy overcoat stepping out of deep corridor shadow',
+      'Wide corridor pull-back as the ceiling tube flickers once leaving both silhouettes in silence'
+    ]
+  }
+};
+
+async function api(path, opt){ const r = await fetch(path, opt); return r.json().catch(()=>({})); }
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
+window.onKgAccountChanged = function(){ tickStatus(); };
+
+function switchTab(tab){
+  TAB = tab;
+  $('tabDrama').classList.toggle('on', tab === 'drama');
+  $('tabCustom').classList.toggle('on', tab === 'custom');
+  $('dramaBox').style.display = tab === 'drama' ? '' : 'none';
+  $('customBox').style.display = tab === 'custom' ? '' : 'none';
+}
+
+function renderStyles(){
+  const list = STYLES.length ? STYLES : [
+    {id:'cn_drama', name:'中国都市短剧', short:'3秒冲突 · 亚洲面孔', desc:'冷白顶光叠暖橙侧逆光，亚洲面孔现代都市'},
+    {id:'short_drama', name:'AI 爆款短剧', short:'强钩子 · 高对比近景', desc:'前 3 秒钩子特写，明亮面光'},
+    {id:'cinema_drama', name:'电影感短剧', short:'变形宽银幕 · 青橙', desc:'2K 电影质感 + 短剧冲突节奏'},
+    {id:'cinema', name:'电影大片', short:'ARRI 院线质感', desc:'低饱和胶片颗粒 + 缓慢推轨'}
+  ];
+  list.forEach(x => { STYLE_MAP[x.id] = x; });
+  $('styleGrid').innerHTML = list.map(s =>
+    `<button type="button" class="style-card ${s.id===STYLE?'on':''}" onclick="pickStyle('${esc(s.id)}')">
+      <div class="sn">${esc(s.name)}</div><div class="ss">${esc(s.short||'')}</div></button>`
+  ).join('');
+  $('styleDesc').textContent = (STYLE_MAP[STYLE] || list[0] || {}).desc || '';
+}
+function pickStyle(id){
+  STYLE = id; renderStyles();
+  if(TAB === 'drama' && CUR_PROJ){ api('/api/drama/project/update', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:CUR_PROJ.id, style:id})}); }
+  else if($('customText').value.trim()){ enhanceCustom(true); }
+}
+
+function onAspectChange(prefer){
+  const asp = $('aspectSel').value || '9:16';
+  const opts = RES_OPTIONS[asp] || RES_OPTIONS['9:16'];
+  $('resSel').innerHTML = opts.map(([v,l]) => `<option value="${v}">${l}</option>`).join('');
+  if(prefer && opts.some(x => x[0] === prefer)) $('resSel').value = prefer;
+  $('letterboxWrap').style.opacity = asp === '16:9' ? '1' : '.45';
+  $('letterboxIn').disabled = asp !== '16:9';
+  if(asp !== '16:9') $('letterboxIn').checked = false;
+  renderPresets();
+}
+function renderPresets(){
+  const asp = $('aspectSel').value || '9:16';
+  const curRes = $('resSel').value || (asp==='9:16'?'480x832':'832x480');
+  const curFr = parseInt($('framesSel').value || '81', 10);
+  const curSt = parseInt($('stepsSel').value || '24', 10);
+  $('presetGrid').innerHTML = QUALITY_PRESETS.map(p => {
+    const r = asp==='9:16' ? p.res9 : p.res16;
+    const on = (r===curRes && p.frames===curFr && p.steps===curSt);
+    return `<button type="button" class="preset-btn ${on?'on':''}" onclick="applyPreset('${p.id}')">
+      <div class="pt">${esc(p.tag)} · ${p.tier}</div><div class="ps">${p.frames}帧 · ${p.steps}步</div><div class="pe">${esc(p.eta)}</div></button>`;
+  }).join('');
+  const hit = QUALITY_PRESETS.find(p => (asp==='9:16'?p.res9:p.res16)===curRes && p.frames===curFr && p.steps===curSt);
+  $('etaBar').textContent = `当前画幅：${asp} · ${curRes.replace('x','×')} · ${curFr}帧 · ${curSt}步 → 预计 ${hit ? hit.eta : '按分辨率估算'} / 集`;
+}
+function applyPreset(id){
+  const p = QUALITY_PRESETS.find(x => x.id === id); if(!p) return;
+  const asp = $('aspectSel').value || '9:16';
+  $('resSel').value = asp==='9:16' ? p.res9 : p.res16;
+  $('framesSel').value = String(p.frames);
+  $('stepsSel').value = String(p.steps);
+  renderPresets();
+}
+
+// ---------------------------------------------------------------- 剧集工坊
+async function loadDramaMeta(){
+  const d = await api('/api/drama/meta');
+  if(!d || !d.ok) return;
+  META = d;
+  if(Array.isArray(d.styles) && d.styles.length){ STYLES = d.styles; renderStyles(); }
+  const voices = d.voices || [];
+  const vHtml = voices.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+  $('ttsVoiceSel').innerHTML = vHtml;
+  $('afVoice').innerHTML = '<option value="">跟随默认</option>' + vHtml;
+  $('bgmMoodSel').innerHTML = (d.bgm_moods || []).map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
+}
+async function loadProjects(selectId){
+  const d = await api('/api/drama/projects?t=' + Date.now());
+  PROJECTS = (d && d.projects) || [];
+  $('projSel').innerHTML = PROJECTS.map(p => `<option value="${esc(p.id)}">${esc(p.title)}（${p.counts.episodes}集/${p.counts.shots}镜 · ${p.aspect}）</option>`).join('') || '<option value="">暂无剧集，点击右上新建</option>';
+  const pick = selectId || (CUR_PROJ && CUR_PROJ.id) || (PROJECTS[0] && PROJECTS[0].id);
+  if(pick) { $('projSel').value = pick; await selectProject(pick); }
+}
+async function selectProject(pid){
+  if(!pid){ CUR_PROJ = null; CUR_EP = null; renderAssets(); renderShotsEditor(); return; }
+  const d = await api('/api/drama/project?id=' + encodeURIComponent(pid));
+  if(!d || !d.ok) return;
+  CUR_PROJ = d.project;
+  $('projEngineSel').value = CUR_PROJ.engine || 'wan22';
+  STYLE = CUR_PROJ.style || 'cn_drama'; renderStyles();
+  $('aspectSel').value = CUR_PROJ.aspect || '9:16'; onAspectChange();
+  $('letterboxIn').checked = !!CUR_PROJ.letterbox;
+  if(CUR_PROJ.tts_voice) $('ttsVoiceSel').value = CUR_PROJ.tts_voice;
+  if(CUR_PROJ.tts_rate) $('ttsRateSel').value = CUR_PROJ.tts_rate;
+  $('ttsEnabledIn').checked = CUR_PROJ.tts_enabled !== false;
+  if(CUR_PROJ.bgm_mood) $('bgmMoodSel').value = CUR_PROJ.bgm_mood;
+  $('bgmEnabledIn').checked = CUR_PROJ.bgm_enabled !== false;
+  const eps = CUR_PROJ.episodes || [];
+  $('epSel').innerHTML = eps.map(e => `<option value="${esc(e.id)}">${esc(e.title)}（${(e.shots||[]).length}镜 · ${e.status||'draft'}）</option>`).join('') || '<option value="">暂无分集</option>';
+  CUR_EP = eps[0] || null;
+  if(CUR_EP) $('epSel').value = CUR_EP.id;
+  renderAssets(); renderShotsEditor();
+  compileDrama(true);
+}
+function selectEpisode(eid){
+  if(!CUR_PROJ) return;
+  CUR_EP = (CUR_PROJ.episodes || []).find(e => e.id === eid) || null;
+  renderShotsEditor();
+  compileDrama(true);
+}
+function onDramaEngineChange(){
+  if(!CUR_PROJ) return;
+  const eng = $('projEngineSel').value;
+  CUR_PROJ.engine = eng;
+  api('/api/drama/project/update', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:CUR_PROJ.id, engine:eng})});
+  compileDrama();
+}
+function toggleNewProj(){ $('newProjBox').style.display = $('newProjBox').style.display === 'none' ? '' : 'none'; }
+async function createProject(){
+  const title = $('npTitle').value.trim();
+  const idea = $('npIdea').value.trim();
+  if(!title){ toast('请填写剧集标题'); return; }
+  const d = await api('/api/drama/project/create', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({title, genre:$('npGenre').value, idea, logline:idea, aspect:$('aspectSel').value, style:STYLE,
+      engine:$('projEngineSel').value, n_shots:parseInt($('npShots').value||'5',10), auto_storyboard:true})});
+  if(!d || !d.ok){ toast('创建失败：' + ((d&&d.err)||'')); return; }
+  $('npTitle').value = ''; $('npIdea').value = ''; toggleNewProj();
+  toast('已创建剧集并自动拆解分镜');
+  await loadProjects(d.project.id);
+  compileDrama();
+}
+async function deleteCurProject(){
+  if(!CUR_PROJ || !window.confirm(`确定删除剧集「${CUR_PROJ.title}」吗？`)) return;
+  const d = await api('/api/drama/project/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id:CUR_PROJ.id})});
+  if(d && d.ok){ toast('已删除项目'); CUR_PROJ = null; await loadProjects(); }
+}
+function toggleAssetForm(){ $('assetForm').style.display = $('assetForm').style.display === 'none' ? '' : 'none'; }
+function renderAssets(){
+  const box = $('assetList');
+  if(!CUR_PROJ){ box.innerHTML = '<div class="empty">先选择或创建剧集</div>'; return; }
+  const a = CUR_PROJ.assets || {};
+  const rows = [];
+  (a.characters || []).forEach(x => rows.push(['characters','角色',x]));
+  (a.scenes || []).forEach(x => rows.push(['scenes','场景',x]));
+  (a.props || []).forEach(x => rows.push(['props','道具',x]));
+  box.innerHTML = rows.length ? rows.map(([k,lbl,x]) =>
+    `<div class="asset-item"><div class="an"><span><span class="tag">${lbl}</span> ${esc(x.name)}</span>
+      <button type="button" class="btn-del" onclick="delAsset('${k}','${esc(x.id)}')">×</button></div>
+      <div class="ad">${esc(x.appearance_en || x.location_en || x.desc_en || '')}${x.voice_id ? ' · 🎙' + esc(x.voice_id.split('-').pop()) : ''}</div></div>`
+  ).join('') : '<div class="empty">暂无资产，点击「添加资产」锁定角色/场景/道具</div>';
+}
+async function saveAsset(){
+  if(!CUR_PROJ) return;
+  const kind = $('afKind').value, name = $('afName').value.trim(), desc = $('afDesc').value.trim();
+  if(!name){ toast('请填写名称'); return; }
+  const item = kind==='characters' ? {name, gender:$('afGender').value, voice_id:$('afVoice').value, appearance_en:desc}
+    : (kind==='scenes' ? {name, location_en:desc} : {name, desc_en:desc});
+  const d = await api('/api/drama/asset/save', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:CUR_PROJ.id, kind, item})});
+  if(!d || !d.ok){ toast('保存失败：'+((d&&d.err)||'')); return; }
+  $('afName').value = ''; $('afDesc').value = ''; toggleAssetForm();
+  await selectProject(CUR_PROJ.id);
+}
+async function delAsset(kind, id){
+  if(!CUR_PROJ) return;
+  await api('/api/drama/asset/delete', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:CUR_PROJ.id, kind, asset_id:id})});
+  await selectProject(CUR_PROJ.id);
+}
+function renderShotsEditor(){
+  const box = $('shotEditor');
+  if(!CUR_EP){ box.innerHTML = '<div class="empty">当前项目暂无分集</div>'; return; }
+  const shots = CUR_EP.shots || [];
+  const chars = (CUR_PROJ && CUR_PROJ.assets && CUR_PROJ.assets.characters) || [];
+  const camOpts = (META.camera_moves || [{id:'push_in',name:'推进'},{id:'pull_out',name:'拉远'},{id:'whip_pan',name:'甩镜'},{id:'pan_right',name:'右摇'},{id:'handheld',name:'手持'},{id:'static',name:'固定'}]);
+  const stOpts = (META.shot_types || [{id:'hook',name:'HOOK'},{id:'closeup',name:'CU'},{id:'reaction',name:'REACTION'},{id:'ots',name:'OTS'},{id:'two',name:'TWO'},{id:'payoff',name:'PAYOFF'}]);
+  box.innerHTML = shots.map((s, i) => `
+    <div class="shot-ed" data-idx="${i}">
+      <div class="hd">
+        <b style="color:var(--amber)">#${i+1}</b>
+        <select data-f="shot_type" style="width:130px">${stOpts.map(o=>`<option value="${o.id}" ${s.shot_type===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select>
+        <input data-f="dur" type="number" step="0.2" min="1.5" max="12" value="${s.dur||3}" style="width:68px" title="时长(秒)">
+        <select data-f="camera_move" style="width:128px">${camOpts.map(o=>`<option value="${o.id}" ${s.camera_move===o.id?'selected':''}>${esc(o.name)}</option>`).join('')}</select>
+        <select data-f="speaker_id" style="width:110px"><option value="">无说话人</option>${chars.map(c=>`<option value="${c.id}" ${s.speaker_id===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+        <button type="button" class="btn-del" style="margin-left:auto" onclick="removeShot(${i})">删</button>
+      </div>
+      <div class="row">
+        <label class="fld" style="margin-bottom:4px"><span class="lb">画面动作(中文)</span><input data-f="action_cn" type="text" value="${esc(s.action_cn||'')}"></label>
+        <label class="fld" style="margin-bottom:4px"><span class="lb">台词(烧字幕+配音)</span><input data-f="dialogue" type="text" value="${esc(s.dialogue||'')}"></label>
+      </div>
+      <label class="fld" style="margin-bottom:0"><span class="lb">英文画面动作(可选，留空自动词表转译)</span><input data-f="action_en" type="text" value="${esc(s.action_en||'')}"></label>
+    </div>`).join('') || '<div class="empty">点击「＋ 添加镜头」开始编排分镜</div>';
+}
+function collectShotsFromEditor(){
+  if(!CUR_EP) return [];
+  const orig = CUR_EP.shots || [];
+  return Array.from(document.querySelectorAll('#shotEditor .shot-ed')).map((el, i) => {
+    const base = Object.assign({}, orig[i] || {});
+    el.querySelectorAll('[data-f]').forEach(inp => {
+      const k = inp.dataset.f;
+      base[k] = k === 'dur' ? parseFloat(inp.value || '3') || 3 : inp.value.trim();
+    });
+    if(base.speaker_id && !(base.character_ids || []).includes(base.speaker_id)){
+      base.character_ids = [base.speaker_id].concat(base.character_ids || []);
+    }
+    return base;
+  });
+}
+function addShot(){
+  if(!CUR_EP) return;
+  CUR_EP.shots = collectShotsFromEditor();
+  CUR_EP.shots.push({shot_type:'closeup', dur:3.0, action_cn:'', action_en:'', dialogue:'', speaker_id:'', camera_move:'push_in', camera_speed:'medium', camera_amp:'small', character_ids:[]});
+  renderShotsEditor();
+}
+function removeShot(idx){
+  if(!CUR_EP) return;
+  CUR_EP.shots = collectShotsFromEditor();
+  CUR_EP.shots.splice(idx, 1);
+  renderShotsEditor();
+}
+async function saveEpisode(){
+  if(!CUR_PROJ || !CUR_EP) return;
+  const shots = collectShotsFromEditor();
+  CUR_EP.shots = shots;
+  await api('/api/drama/project/update', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id:CUR_PROJ.id, style:STYLE, aspect:$('aspectSel').value, engine:$('projEngineSel').value,
+      letterbox:$('letterboxIn').checked, tts_enabled:$('ttsEnabledIn').checked, tts_voice:$('ttsVoiceSel').value,
+      tts_rate:$('ttsRateSel').value, bgm_enabled:$('bgmEnabledIn').checked, bgm_mood:$('bgmMoodSel').value})});
+  const d = await api('/api/drama/episode/save', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:CUR_PROJ.id, episode_id:CUR_EP.id, shots})});
+  if(d && d.ok){ CUR_EP = d.episode; toast('分集已保存'); } else toast('保存失败：'+((d&&d.err)||''));
+}
+async function compileDrama(silent){
+  if(!CUR_PROJ || !CUR_EP) return;
+  if(!silent) await saveEpisode();
+  const eng = $('projEngineSel').value || 'wan22';
+  const d = await api('/api/drama/episode/compile', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:CUR_PROJ.id, episode_id:CUR_EP.id, engine:eng})});
+  if(!d || !d.ok){ if(!silent) toast('编译失败：'+((d&&d.err)||'')); return; }
+  const q = d.qc || {}, p = d.plan || {};
+  $('qcBar').className = 'qc-bar ' + (q.ok ? 'ok' : 'bad');
+  const issueTxt = (q.issues || []).map(x => `[${x.level}] ${x.msg}`).join(' ｜ ');
+  $('qcBar').innerHTML = `P0 质检评分：<b>${q.score||0}/100</b>（错误 ${q.errors||0} / 提醒 ${q.warnings||0}）· 引擎 <b>${esc(eng)}</b>` + (issueTxt ? `<br><span style="color:var(--warn)">${esc(issueTxt)}</span>` : ' · 全部通过');
+  $('planMeta').textContent = `· ${esc(p.titleCn||p.titleEn||'')} · ${(p.scenes||[]).length} 镜 · 总长 ${p.audio_dur||0}s · ${eng}`;
+  $('shots').innerHTML = (p.scenes||[]).map(s => `
+    <div class="shot">
+      <div class="hd"><span class="kind">${esc(s.shot||'shot')}</span><span class="tm">${s.start}s→${s.end}s (${s.frames}帧)</span><span class="tag style">${esc(eng)}</span></div>
+      ${s.speech && s.speech.length ? `<div style="font-size:11.5px;color:var(--amber);margin-bottom:5px">💬 ${esc(s.speaker_name?s.speaker_name+'：':'')}${esc(s.speech[0])}</div>` : ''}
+      <textarea readonly>${esc(s.prompt||'')}</textarea>
+      <div class="ft"><span>${(s.prompt||'').split(/\s+/).filter(Boolean).length} 词</span><span>#${s.i+1}</span></div>
+    </div>`).join('');
+}
+async function submitDrama(){
+  if(!CUR_PROJ || !CUR_EP){ toast('请先选择剧集'); return; }
+  await saveEpisode();
+  const eng = $('projEngineSel').value || 'wan22';
+  const [w,h] = ($('resSel').value || '480x832').split('x');
+  await api('/api/video/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({style:STYLE, aspect:$('aspectSel').value, width:parseInt(w,10), height:parseInt(h,10),
+      frames:parseInt($('framesSel').value,10), steps:parseInt($('stepsSel').value,10),
+      letterbox:$('letterboxIn').checked, seed:parseInt($('seedIn').value||'-1',10)})});
+  const d = await api('/api/drama/episode/submit', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:CUR_PROJ.id, episode_id:CUR_EP.id, engine:eng,
+      style:STYLE, aspect:$('aspectSel').value, width:parseInt(w,10), height:parseInt(h,10),
+      frames:parseInt($('framesSel').value,10), steps:parseInt($('stepsSel').value,10),
+      seed:parseInt($('seedIn').value||'-1',10), tts_enabled:$('ttsEnabledIn').checked,
+      tts_voice:$('ttsVoiceSel').value, tts_rate:$('ttsRateSel').value,
+      bgm_enabled:$('bgmEnabledIn').checked, bgm_mood:$('bgmMoodSel').value})});
+  if(!d || !d.ok){ toast('提交失败：' + ((d&&d.err)||'')); return; }
+  toast(`已提交到 ${eng}：${d.id || d.job || 'OK'}`);
+  tickJobs(); h3Refresh();
+}
+
+// ---------------------------------------------------------------- 自由剧本
+function applyTpl(key){
+  const t = TEMPLATES[key]; if(!t) return;
+  $('customTitle').value = t.title;
+  $('customText').value = t.lines.join('\n');
+  $('customLines').value = (t.linesCn || []).join('\n');
+  enhanceCustom(false);
+}
+async function enhanceCustom(silent){
+  const raw = $('customText').value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,12);
+  if(!raw.length){ if(!silent) toast('先输入至少 1 行镜头描述'); return; }
+  const d = await api('/api/video/prompt-enhance', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({prompts:raw, style:STYLE, aspect:$('aspectSel').value})});
+  if(!d.ok){ if(!silent) toast('润色失败：'+(d.err||'')); return; }
+  CUSTOM_SCENES = d.scenes || [];
+  const sec = parseFloat($('clipSecIn').value||'4')||4;
+  $('planMeta').textContent = `· 自由剧本 · ${(STYLE_MAP[STYLE]||{}).name||STYLE} · ${$('aspectSel').value}`;
+  $('shots').innerHTML = CUSTOM_SCENES.map(s=>`
+    <div class="shot"><div class="hd"><span class="kind">${esc(s.shot||'shot')}</span><span class="tm">约 ${sec.toFixed(1)}s</span><span class="tag style">${esc((STYLE_MAP[STYLE]||{}).name||STYLE)}</span></div>
+      <textarea data-i="${s.i}">${esc(s.prompt||'')}</textarea>
+      <div class="ft"><span>${(s.prompt||'').split(/\s+/).filter(Boolean).length} 词</span><span>#${s.i+1}</span></div></div>`).join('');
+  if(!silent) toast(`已润色 ${CUSTOM_SCENES.length} 镜`);
+}
+async function startCustomGen(){
+  const asp = $('aspectSel').value || '9:16';
+  const [w,h] = ($('resSel').value || '480x832').split('x');
+  await api('/api/video/config', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({strategy:$('customStrategySel').value, style:STYLE, aspect:asp,
+      letterbox:asp==='16:9'&&$('letterboxIn').checked, seed:parseInt($('seedIn').value||'-1',10),
+      frames:parseInt($('framesSel').value,10), steps:parseInt($('stepsSel').value,10),
+      width:parseInt(w,10), height:parseInt(h,10)})});
+  const edited = Array.from(document.querySelectorAll('#shots textarea:not([readonly])')).map(t=>t.value.trim()).filter(Boolean);
+  const rawLines = $('customText').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  const promptsList = edited.length ? edited : rawLines;
+  if(!promptsList.length){ toast('请先输入镜头描述'); return; }
+  // 保留空行，防止静默钩子首镜把后续台词前移
+  const dialogues = ($('customLines').value || '').split('\n').map(s=>s.trim()).slice(0, promptsList.length);
+  const d = await api('/api/video/submit', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({mode:'custom', strategy:$('customStrategySel').value, style:STYLE, aspect:asp,
+      letterbox:asp==='16:9'&&$('letterboxIn').checked, seed:parseInt($('seedIn').value||'-1',10),
+      title:$('customTitle').value.trim(), clip_sec:parseFloat($('clipSecIn').value||'4')||4,
+      custom_prompts:promptsList, dialogues,
+      tts_enabled:$('ttsEnabledIn').checked, tts_voice:$('ttsVoiceSel').value, tts_rate:$('ttsRateSel').value,
+      bgm_enabled:$('bgmEnabledIn').checked, bgm_mood:$('bgmMoodSel').value})});
+  if(!d.ok){ toast('提交失败：'+(d.err||'')); return; }
+  toast('已提交 ' + d.id); tickJobs();
+}
+
+// ---------------------------------------------------------------- Kaggle / 邮件 / H3 / 作品库
+async function tickMail(){
+  const d = await api('/api/video/mail/status'); if(!d) return;
+  $('mailState').textContent = d.configured ? ('已配置 · ' + (d.to||d.user||'') + '（' + (d.enabled?'开启':'关闭') + '）') : '未配置';
+  $('mailState').style.color = d.configured ? 'var(--ok)' : 'var(--muted)';
+  $('mailEnabled').checked = !!d.enabled;
+  if(d.user && !$('mailUser').value) $('mailUser').value = d.user;
+  if(d.to && !$('mailTo').value) $('mailTo').value = d.to;
+  if(d.last && d.last.detail){ $('mailLastLine').textContent = '最近发信：' + (d.last.at||'') + ' · ' + d.last.detail; $('mailLastLine').style.color = d.last.ok ? 'var(--ok)' : 'var(--fail)'; }
+}
+function mailToggle(){ const s = $('mailBox').style.display==='none'; $('mailBox').style.display=s?'flex':'none'; $('mailActions').style.display=s?'flex':'none'; }
+async function mailSave(testIt){
+  const body = {user:$('mailUser').value.trim(), auth_code:$('mailCode').value.trim(), to:$('mailTo').value.trim(), enabled:$('mailEnabled').checked};
+  const d = await api('/api/video/mail/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  toast(d && d.configured ? '已保存' : '保存失败');
+  if(testIt && d && d.configured){ const t = await api('/api/video/mail/test', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); toast(t.detail||''); }
+  tickMail();
+}
+async function mailSendLatest(){ const d = await api('/api/video/mail/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); toast(d.detail || d.err || ''); tickMail(); }
+async function tickLan(){ const d = await api('/api/video/lan'); if(d && d.url) $('lanUrl').textContent = d.url; }
+function copyLan(){ const u=$('lanUrl').textContent; if(u && u!=='—'){ navigator.clipboard.writeText(u); toast('已复制：'+u); } }
+async function openFolder(){ const d = await api('/api/video/open', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); toast(d.ok ? '已打开 '+d.dir : (d.err||'')); }
+
+async function tickQuota(){
+  const q = await api('/api/video/session/quota?t='+Date.now());
+  const list = q.accounts || [];
+  const box = $('quotaViz');
+  box.classList.toggle('loading', !!q.active);
+  box.innerHTML = list.map(a => {
+    const tot = Math.max(1, a.total_min || 1800);
+    const rem = Math.max(0, a.remaining_min || 0);
+    const pct = a.has_quota ? Math.max(0, Math.min(100, (rem / tot) * 100)) : 0;
+    const cls = !a.has_quota || rem <= 0 ? 'zero' : (pct < 20 ? 'low' : 'ok');
+    const pulse = a.is_current && rem > 0 ? ' pulse' : '';
+    const shim = (a.is_current && rem > 0) || q.active ? ' shim' : '';
+    const credWarn = (a.cred_ok === false || a.cookie_invalid_at);
+    const ico = credWarn ? '⚠' : (a.source === 'api_http' ? '⚡' : '◌');
+    const tip = `${a.id} · ${a.used_label||'—'} / ${a.total_label||'—'} · ${a.fetched_at||''}` + (a.refresh_time ? ` · ↻ ${a.refresh_time.slice(5,16).replace('T',' ')}Z` : '') + (a.cred_err ? ` · ${a.cred_err}` : '');
+    return `<div class="q-card${a.is_current?' is-cur':''}${cls==='zero'?' is-zero':''}" title="${esc(tip)}">
+      <div class="q-top"><span class="q-dot ${cls}${pulse}"></span><span class="q-name">${esc(a.id)}</span><span class="q-ico">${ico}</span><span class="q-val">${esc(a.has_quota ? a.remaining_label : '—')}</span></div>
+      <div class="q-track"><div class="q-fill ${cls}${shim}" style="width:${cls==='zero'?100:pct.toFixed(1)}%"></div></div>
+    </div>`;
+  }).join('') || '<div class="empty">—</div>';
+  const qtTs = q.updated_at ? ` · ↻ ${q.updated_at.slice(11)}` : '';
+  $('quotaBtn').disabled = !!q.active;
+  $('quotaBtn').textContent = q.active ? '刷新中…' : `刷新额度${qtTs}`;
+  return q;
+}
+async function refreshQuota(){
+  const d = await api('/api/video/session/quota/refresh', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+  toast(d.ok ? '⚡ 刷新中…' : (d.err || '刷新失败'));
+  if(_quotaTimer) clearInterval(_quotaTimer);
+  let tries = 0;
+  _quotaTimer = setInterval(async () => {
+    tries++;
+    const q = await tickQuota();
+    if(!q.active || tries >= 20){
+      clearInterval(_quotaTimer); _quotaTimer = null;
+      const rs = Object.values(q.results || {});
+      const okN = rs.filter(x => x && x.ok).length;
+      const badN = rs.filter(x => x && x.ok === false).length;
+      if(rs.length) toast(`额度已同步 ${okN}/${rs.length}` + (badN ? `（${badN} 项待处理）` : ''));
+    }
+  }, 1500);
+  tickQuota();
+}
+async function h3Refresh(){
+  const d = await api('/api/video/h3/status?t='+Date.now()); if(!d) return;
+  const hl = d.headless || {}, act = hl.active || null;
+  const syncTs = act && act.remote_sync_at ? ` · 上次同步 ${esc(act.remote_sync_at)}` : (d.checked_at ? ` · 上次刷新 ${esc(d.checked_at)}` : '');
+  if(act){
+    $('h3Badge').innerHTML = `<span class="h3-dot on"></span>运行中 · ${act.progress||0}%`;
+    $('h3Info').innerHTML = `账号直连 API：<b>@${esc(act.account||'—')}</b> · ${esc(act.stage||act.status)}<div class="h3-bar"><i style="width:${Math.max(4,act.progress||0)}%"></i></div><span style="font-size:10.5px;color:var(--dim)">${syncTs.replace(/^ · /,'')}</span>`;
+  } else {
+    $('h3Badge').innerHTML = `<span class="h3-dot"></span>待命`;
+    $('h3Info').innerHTML = `账号直连 Kaggle API 已就绪（FLUX.2 锁脸 → H3 Q5_0 + fp16 VAE · 20 步）<br><span style="font-size:10.5px;color:var(--dim)">上次刷新 ${esc(d.checked_at||'—')}</span>`;
+  }
+  const hlRec = (hl.recent || []).slice(0, 5).map(x => `<div>· ${esc(x.title||x.id)} · <span class="st ${esc(x.status)}">${esc(x.status)}</span> ${esc(x.stage||'')}</div>`);
+  $('h3Jobs').innerHTML = hlRec.length ? hlRec.join('') : '暂无 H3 任务';
+}
+async function h3SubmitDrama(){
+  if(!CUR_PROJ || !CUR_EP){ toast('请先选择剧集'); return; }
+  $('projEngineSel').value = 'minimax_h3';
+  await submitDrama();
+}
+
+async function tickStatus(){
+  const d = await api('/api/video/status?t='+Date.now()); if(!d || !d.credentials) return;
+  if(Array.isArray(d.styles) && d.styles.length){ STYLES = d.styles; renderStyles(); }
+  if(!INIT_CFG && d.config){
+    INIT_CFG = true;
+    $('aspectSel').value = d.config.aspect || '9:16';
+    onAspectChange(`${d.config.width||480}x${d.config.height||832}`);
+    if(d.config.frames) $('framesSel').value = String(d.config.frames);
+    if(d.config.steps) $('stepsSel').value = String(d.config.steps);
+    renderPresets();
+  }
+  const ok = d.credentials.configured;
+  $('kgBadge').className = 'badge ' + (ok?'live':'');
+  $('kgBadgeText').textContent = ok ? ('@' + (d.credentials.username||'Kaggle')) : '未激活账号';
+  $('kgCred').textContent = ok ? (`@${d.credentials.username||''} · ${d.credentials.auth||'api'}`) : '未配置';
+  $('kgKernel').textContent = (d.kernel && d.kernel.slug) || '按需推送';
+  $('kgState').textContent = (d.native_batch && d.native_batch.status !== 'idle') ? d.native_batch.status : ((d.kernel && d.kernel.status) || 'idle');
+  const logs = d.logs || [];
+  if(logs.length){ $('kgLog').innerHTML = logs.slice(-40).map(l=>`<div class="ln">${esc(l)}</div>`).join(''); $('kgLog').scrollTop = 1e9; }
+  renderSysMetrics(d.sys_metrics || {}, d.kernel || {});
+  renderPipeline(d.active_job || null);
+  renderSrLogs(d.sr_logs || [], d.active_job || null, '');
+}
+
+const PIPE_LABELS = ['排队分配','FLUX 锁脸','部署 H3','VL 编码','双卡采样','1080p 超分','合成发信'];
+let _lastPipeJob = null, _pipeSkew = 0;
+function _fmtDur(sec){
+  if(sec == null || isNaN(sec) || sec < 0) return '—';
+  const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if(h > 0) return `${h}h${String(m).padStart(2,'0')}m`;
+  if(m > 0) return `${String(m).padStart(2,'0')}:${String(r).padStart(2,'0')}`;
+  return `00:${String(r).padStart(2,'0')}`;
+}
+function renderPipeline(job){
+  if(job && job.server_now) _pipeSkew = (Date.now() / 1000) - Number(job.server_now);
+  _lastPipeJob = job || null;
+  const stepsEl = $('pipeSteps');
+  if(!job){
+    $('pipeTitle').textContent = '流水线 · 等待任务';
+    $('pipePills').innerHTML = '<span class="pipe-pill">空闲</span>';
+    $('pipeStage').textContent = '尚未提交';
+    $('pipePct').textContent = '0%';
+    $('pipeRail').style.width = '0%';
+    $('pipeRail').className = 'pipe-rail-fill';
+    $('pipeFill').style.width = '0%';
+    $('pipeFill').className = '';
+    stepsEl.innerHTML = PIPE_LABELS.map((lb,i) => `<div class="pipe-step"><div class="p-node">${i+1}</div><div class="p-lbl">${esc(lb)}</div><div class="p-time">—</div></div>`).join('');
+    return;
+  }
+  const st = String(job.status||'').toLowerCase();
+  const isRun = (st === 'running' || st === 'queued');
+  const isFail = (st === 'failed' || st === 'error');
+  const isDone = !!job.done || st === 'succeeded';
+  const curStep = isDone ? 7 : Math.max(0, Math.min(6, parseInt(job.step||0, 10)));
+  const pct = isDone ? 100 : Math.max(0, Math.min(100, parseInt(job.progress||0, 10)));
+  const railPct = isDone ? 100 : Math.min(100, Math.round((curStep / 6) * 100));
+  const tag = job.strategy === 'minimax_h3_comfy' ? '最高配 Q5_0' : (job.strategy === 'minimax_h3_medium' ? '中等配 Q4_K' : (job.strategy||''));
+  const srvNow = (Date.now() / 1000) - _pipeSkew;
+  const openMap = job.stage_open_start || {};
+  const elMap = job.stage_elapsed || {};
+  const totalSec = isRun && job.server_now
+    ? Math.max(0, Number(job.total_elapsed||0) + (srvNow - Number(job.server_now)))
+    : Number(job.total_elapsed||0);
+  const pills = [];
+  if(tag) pills.push(`<span class="pipe-pill amber">${esc(tag)}</span>`);
+  if(job.account) pills.push(`<span class="pipe-pill cyan">@${esc(job.account)}</span>`);
+  pills.push(`<span class="pipe-pill ${isDone?'ok':(isFail?'fail':'cyan')}">${isDone?'已完成':(isFail?'已停止/异常':'运行中')}</span>`);
+  if(totalSec > 0) pills.push(`<span class="pipe-pill" id="pipeTotalPill">⏱ ${_fmtDur(totalSec)}</span>`);
+  const etaSec = (isRun && job.eta_sec != null && Number(job.eta_sec) > 0)
+    ? Math.max(0, Number(job.eta_sec) - (job.server_now ? Math.max(0, srvNow - Number(job.server_now)) : 0))
+    : -1;
+  if(isRun && etaSec > 0){
+    const finTxt = job.eta_finish_at ? ` · 约 ${esc(job.eta_finish_at)} 完` : '';
+    const tip = '整片生成预计剩余时间' + (job.eta_note ? `（${job.eta_note}）` : '');
+    pills.push(`<span class="pipe-pill amber" id="pipeEtaPill" title="${esc(tip)}">⏳ 整片剩余 ${_fmtDur(etaSec)}${finTxt}</span>`);
+  }else if(isRun && job.eta_note){
+    pills.push(`<span class="pipe-pill" id="pipeEtaNotePill" title="整片生成预计剩余时间">${esc(job.eta_note)}</span>`);
+  }
+  if(job.remote_sync_at) pills.push(`<span class="pipe-pill">↻ ${esc(job.remote_sync_at)}</span>`);
+  $('pipeTitle').textContent = job.title || job.id;
+  $('pipePills').innerHTML = pills.join('');
+  $('pipeStage').textContent = job.stage || st || '—';
+  $('pipePct').textContent = `${pct}%`;
+  $('pipeRail').style.width = `${railPct}%`;
+  $('pipeRail').className = 'pipe-rail-fill' + (isRun ? ' run' : '');
+  $('pipeFill').style.width = `${pct}%`;
+  $('pipeFill').className = isRun ? 'run' : '';
+  stepsEl.innerHTML = PIPE_LABELS.map((lb, idx) => {
+    const sk = String(idx);
+    const done = isDone || idx < curStep;
+    const cls = done ? 'done' : (idx === curStep ? (isFail ? 'fail' : 'active') : '');
+    const inner = done ? '✓' : (idx === curStep && isFail ? '!' : String(idx + 1));
+    let tTxt = '—';
+    if(isRun && openMap[sk]) tTxt = _fmtDur(srvNow - Number(openMap[sk]));
+    else if(elMap[sk] != null) tTxt = _fmtDur(elMap[sk]);
+    return `<div class="pipe-step ${cls}"><div class="p-node">${inner}</div><div class="p-lbl">${esc(lb)}</div><div class="p-time" data-pstep="${sk}">${tTxt}</div></div>`;
+  }).join('');
+}
+function _tickPipeTimers(){
+  const job = _lastPipeJob;
+  if(!job) return;
+  const st = String(job.status||'').toLowerCase();
+  if(st !== 'running' && st !== 'queued') return;
+  const srvNow = (Date.now() / 1000) - _pipeSkew;
+  const openMap = job.stage_open_start || {};
+  Object.keys(openMap).forEach(sk => {
+    const el = document.querySelector(`.p-time[data-pstep="${sk}"]`);
+    if(el) el.textContent = _fmtDur(srvNow - Number(openMap[sk]));
+  });
+  const totEl = $('pipeTotalPill');
+  if(totEl && job.server_now){
+    const totalSec = Math.max(0, Number(job.total_elapsed||0) + (srvNow - Number(job.server_now)));
+    totEl.textContent = `⏱ ${_fmtDur(totalSec)}`;
+  }
+  const etaEl = $('pipeEtaPill');
+  if(etaEl && job.server_now && job.eta_sec != null && Number(job.eta_sec) > 0){
+    const rem = Math.max(0, Number(job.eta_sec) - Math.max(0, srvNow - Number(job.server_now)));
+    const finTxt = job.eta_finish_at ? ` · 约 ${job.eta_finish_at} 完` : '';
+    etaEl.textContent = `⏳ 整片剩余 ${_fmtDur(rem)}${finTxt}`;
+  }
+}
+let _srExpanded = false;
+function toggleSrLog(){
+  _srExpanded = !_srExpanded;
+  $('srLog').classList.toggle('expanded', _srExpanded);
+  $('srToggleBtn').textContent = _srExpanded ? '收起' : '展开';
+}
+function renderSrLogs(lines, job, srcLabel){
+  const el = $('srLog');
+  const arr = Array.isArray(lines) ? lines : [];
+  if(!arr.length){
+    $('srBadge').textContent = (job && job.step === 5) ? '超分运行中 · 等待云端回传…' : '待进入 Stage 6 · 1080p 超分';
+    return;
+  }
+  $('srBadge').textContent = `${srcLabel || '实时回传'} · ${arr.length} 行 · ${new Date().toTimeString().slice(0,8)}`;
+  const atBottom = (el.scrollHeight - el.scrollTop - el.clientHeight) < 36;
+  el.innerHTML = arr.slice(-100).map(ln => {
+    const s = String(ln||'');
+    const c = /WARN|ERR|OOM|FAIL|Exception/i.test(s) ? 'warn' : (/done in|sent ok|ALL DONE/i.test(s) ? 'ok' : '');
+    return `<div class="ln ${c}">${esc(s)}</div>`;
+  }).join('');
+  if(atBottom) el.scrollTop = 1e9;
+}
+async function refreshSrLog(){
+  const d = await api('/api/video/sr-log?t=' + Date.now());
+  if(!d || !d.ok){ toast('拉取超分日志失败'); return; }
+  const srcMap = {archived:'本地归档', 'job-live':'任务实时', 'cache-live':'云端实时', empty:'暂无日志'};
+  renderSrLogs(d.lines || [], null, srcMap[d.source] || d.source);
+  if(!(d.lines||[]).length) toast('当前任务暂无超分日志（进入 Stage 4 后自动回传）');
+  else toast(`已拉取 ${d.count} 行超分日志（${srcMap[d.source]||d.source}）`);
+}
+
+function _sysRingTile(label, pct, numTxt, subTxt, live){
+  const C = 113.1;
+  const clamped = (pct == null || isNaN(pct)) ? 18 : Math.max(0, Math.min(100, pct));
+  const off = C * (1 - clamped / 100);
+  const cls = !live ? 'idle' : (clamped >= 88 ? 'hot' : (clamped >= 65 ? 'warn' : ''));
+  return `<div class="sys-tile${live?' live':' standby'}">
+    <svg class="sys-ring" viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg ${cls}" cx="22" cy="22" r="18" stroke-dasharray="${C}" stroke-dashoffset="${off.toFixed(1)}"/></svg>
+    <div class="sys-meta"><div class="sys-lbl">${esc(label)}</div><div class="sys-num">${esc(numTxt)}</div><div class="sys-sub">${esc(subTxt)}</div></div>
+  </div>`;
+}
+function renderSysMetrics(m, k){
+  const live = !!m.has_live;
+  const running = String((k && k.status) || m.kernel_status || '').toLowerCase() === 'running';
+  $('sysBadge').innerHTML = live
+    ? `<span class="h3-dot on"></span>实时 · 北京 ${esc(m.ts||'')}`
+    : (running ? `<span class="h3-dot on"></span>运行中 · 待遥测` : `<span class="h3-dot"></span>空闲`);
+  const nowTs = new Date().toTimeString().slice(0,8);
+  $('sysNote').textContent = (live ? '5s 自动同步 · 真实容器遥测（UTC+8）' : (m.note || '5s 自动同步')) + ` · 上次刷新 ${nowTs}`;
+  const cpuPct = live ? m.cpu : null;
+  const ramPct = (live && m.ram_total > 0) ? (m.ram_used / m.ram_total) * 100 : null;
+  const gpus = (live && Array.isArray(m.gpus) && m.gpus.length) ? m.gpus : [{i:0},{i:1}];
+  const g0 = gpus[0] || {i:0}, g1 = gpus[1] || {i:1};
+  const tiles = [
+    _sysRingTile('CPU 利用率', cpuPct, live ? `${Math.round(cpuPct)}%` : '—', live ? '容器多核' : '等待采样', live),
+    _sysRingTile('内存 RAM', ramPct, live ? `${Math.round(ramPct)}%` : '—', live ? `${m.ram_used}/${m.ram_total} GB` : '31.3 GB 规格', live),
+    _sysRingTile('GPU 0 · T4', live ? g0.util : null, live ? `${Math.round(g0.util||0)}%` : '—', live ? `${g0.mem_used||0}/${g0.mem_total||15.3}GB · ${g0.temp||0}°C` : '15.3 GB VRAM', live),
+    _sysRingTile('GPU 1 · T4', live && g1.mem_total ? g1.util : null, live && g1.mem_total ? `${Math.round(g1.util||0)}%` : '—', live && g1.mem_total ? `${g1.mem_used||0}/${g1.mem_total||15.3}GB · ${g1.temp||0}°C` : '15.3 GB VRAM', live && !!g1.mem_total),
+  ];
+  $('sysGrid').innerHTML = tiles.join('');
+}
+
+function openAccounts(){ if(window.KG_ACCOUNT_BAR && KG_ACCOUNT_BAR.openManager) KG_ACCOUNT_BAR.openManager(); else location.reload(); }
+async function reconcileJobs(){ await api('/api/video/reconcile', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}); tickJobs(); }
+async function tickCheckpoints(){
+  const d = await api('/api/video/checkpoints?t='+Date.now());
+  const list = (d && d.checkpoints) || [];
+  const bar = $('ckptBar');
+  if(!list.length){ bar.style.display='none'; bar.innerHTML=''; return; }
+  bar.style.display = '';
+  bar.innerHTML = list.map(c => `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0">
+    <b style="color:var(--amber)">⏸ 待续跑断点</b>
+    <span>${esc(c.title)} · ${c.done_count}/${c.total_scenes} 镜已存盘${c.kf_count?` · ${c.kf_count} 张锁脸图`:''}</span>
+    <span style="margin-left:auto;display:flex;gap:6px">
+      <button type="button" class="btn sm primary" onclick="resumeCkpt('${esc(c.key)}')">▶ 续跑剩余镜头</button>
+      <button type="button" class="btn sm danger" onclick="resetCkpt('${esc(c.key)}')">清除</button>
+    </span></div>`).join('');
+}
+async function resumeCkpt(key){
+  const d = await api('/api/video/checkpoint/resume', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key})});
+  toast(d && d.ok ? ('已从断点续跑：'+d.id) : ('续跑失败：'+((d&&d.err)||'')));
+  tickJobs(); tickCheckpoints();
+}
+async function resetCkpt(key){
+  if(!window.confirm('确认清除该断点已保存的分镜？')) return;
+  await api('/api/video/checkpoint/reset', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({key})});
+  tickCheckpoints();
+}
+async function tickJobs(){
+  const d = await api('/api/video/jobs?t='+Date.now()); JOBS = d.jobs || [];
+  const act = JOBS.find(j=>j.status==='running'||j.status==='queued');
+  $('jobStage').textContent = act ? `${act.stage||act.status} · ${act.progress||0}%` : '';
+  $('jobFill').style.width = act ? (act.progress||0)+'%' : '0';
+  if(!JOBS.length){ $('jobList').innerHTML = '<div class="empty">暂无任务</div>'; return; }
+  $('jobList').innerHTML = '<table><thead><tr><th>时间</th><th>剧集/标题</th><th>风格/画幅</th><th>引擎/账号</th><th>状态</th><th>时长</th></tr></thead><tbody>' +
+    JOBS.slice(0,8).map(j => `<tr><td>${esc(j.created_at||'')}</td><td>${esc(j.custom_title||j.id)}</td>
+      <td>${esc(j.style||'')} · ${esc(j.aspect||'')}</td><td>${esc(j.mode)} / ${esc(j.account_username||j.account_id||'—')}</td>
+      <td><span class="st ${esc(j.status)}">${esc(j.status)}</span> <span style="font-size:11px;color:var(--dim)">${esc(j.stage||'')}</span></td>
+      <td>${j.duration?j.duration+'s':'—'}</td></tr>`).join('') + '</tbody></table>';
+}
+
+function setGalFilter(f){
+  GAL_FILTER = f; GAL_PAGE = 1; GAL_SIG = '';
+  document.querySelectorAll('#galFilters button').forEach((b,i) => b.classList.toggle('on', ['all','drama','custom','native'][i]===f));
+  renderGallery();
+}
+function setGalPage(p){ GAL_PAGE = Math.max(1, parseInt(p,10)||1); GAL_SIG=''; renderGallery(); }
+function setGalPageSize(sz){ GAL_PAGE_SIZE = Math.max(1, parseInt(sz,10)||4); GAL_PAGE=1; GAL_SIG=''; renderGallery(); }
+async function deleteVideo(name, title){
+  if(!window.confirm(`确认删除「${title||name}」？`)) return;
+  const d = await api('/api/video/gallery/delete', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  if(d.ok){ toast('已删除'); GAL_SIG=''; tickGallery(); }
+}
+async function sendOneMail(name){
+  toast('正在发信：' + name);
+  const d = await api('/api/video/mail/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({files:[name]})});
+  toast(d.detail || d.err || ''); tickMail();
+}
+function renderGallery(){
+  const filtered = GAL_DATA.filter(v => GAL_FILTER==='all' ? true : v.mode===GAL_FILTER);
+  const total = filtered.length, totalPages = Math.max(1, Math.ceil(total/GAL_PAGE_SIZE));
+  if(GAL_PAGE>totalPages) GAL_PAGE=totalPages;
+  const start = (GAL_PAGE-1)*GAL_PAGE_SIZE, pageItems = filtered.slice(start, start+GAL_PAGE_SIZE);
+  $('galleryCount').textContent = GAL_DATA.length ? `· 共 ${GAL_DATA.length} 部` : '';
+  if(!total){ $('gallery').innerHTML='<div class="empty">还没有匹配成片</div>'; $('galPager').style.display='none'; return; }
+  $('gallery').innerHTML = pageItems.map(v => `
+    <div class="vid"><video class="${v.aspect==='9:16'?'v916':''}" controls preload="metadata" ${v.poster?`poster="${esc(v.poster)}"`:''} src="${esc(v.url)}"></video>
+      <div class="vm-body"><div class="vt">${esc(v.title||v.name)}</div>
+      <div class="vtags"><span class="tag">${esc(v.mode)}</span>${v.style_name?`<span class="tag style">${esc(v.style_name)}</span>`:''}<span class="tag">${esc(v.aspect||'')}</span></div>
+      <div class="m"><span>${v.duration?v.duration+'s · ':''}${v.mb}MB</span>
+        <span><a href="${esc(v.url)}" download>下载</a> · <a href="javascript:void(0)" onclick="sendOneMail('${esc(v.name)}')">发邮箱</a> <button type="button" class="btn-del" onclick="deleteVideo('${esc(v.name)}','${esc(v.title||v.name)}')">删</button></span></div></div></div>`).join('');
+  $('galPager').style.display = 'flex';
+  $('galPager').innerHTML = `<span>${start+1}–${start+pageItems.length}/${total}</span><div><button type="button" ${GAL_PAGE<=1?'disabled':''} onclick="setGalPage(${GAL_PAGE-1})">上一页</button> <button type="button" ${GAL_PAGE>=totalPages?'disabled':''} onclick="setGalPage(${GAL_PAGE+1})">下一页</button></div>`;
+}
+async function tickGallery(){
+  const d = await api('/api/video/gallery?t='+Date.now()); const vs = d.videos || [];
+  const sig = vs.map(v=>`${v.name}|${v.mtime}|${v.size}`).join(';')+'|'+GAL_FILTER+'|'+GAL_PAGE+'|'+GAL_PAGE_SIZE;
+  if(sig===GAL_SIG) return; GAL_SIG=sig; GAL_DATA=vs; renderGallery();
+}
+
+(async function init(){
+  onAspectChange('480x832'); renderStyles(); renderPresets();
+  await loadDramaMeta();
+  await loadProjects();
+  tickStatus(); tickLan(); tickMail(); tickJobs(); tickCheckpoints(); tickGallery(); tickQuota(); h3Refresh();
+  const _pingPeer = () => {
+    const b = $('switch3090Btn'); if(b) b.href = '/3090';
+    const d = $('rtxPeerDot'); if(d) d.className = 'cs-dot on';
+  };
+  _pingPeer();
+  setInterval(tickStatus, 5000); setInterval(h3Refresh, 15000); setInterval(_tickPipeTimers, 1000);
+  setInterval(()=>{ tickJobs(); tickCheckpoints(); tickGallery(); tickMail(); }, 10000);
+  setInterval(tickQuota, 10000);
+})();
+</script>
+</body>
+</html>

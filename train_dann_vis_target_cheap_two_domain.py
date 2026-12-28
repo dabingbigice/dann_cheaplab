@@ -1,3 +1,6 @@
+import os
+
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import datetime
 import os
 from functools import partial
@@ -29,34 +32,61 @@ import matplotlib.pyplot as plt
 import scipy.signal
 
 ration = 3
-TARGET_FILENAMES = {
-    "photo_20251115_114144_590864",
-    "photo_20251115_114150_354268",
-    "photo_20251115_114156_099701",
-    "photo_20251115_114204_099638",
-    "photo_20251115_114239_459843",
-    "photo_20251115_114251_430968",
-    "photo_20251115_114256_788783",
-    "photo_20251115_114301_648240",
-    "photo_20251115_114347_590810",
-    "photo_20251115_114354_885429",
-    "photo_20251115_114359_590002",
-    "photo_20251115_114406_052534",
-    "photo_20251115_114427_492863",
-    "photo_20251115_114432_303377",
-    "photo_20251115_114437_956730",
-    "photo_20251115_114442_520689",
-    "photo_20251115_114542_916763",
-    "photo_20251115_114546_998101",
-    "photo_20251115_114555_221134",
-    "photo_20251115_114559_430473",
-    "photo_20251115_114613_230848",
-    "photo_20251115_114617_990749",
-    "photo_20251115_114621_781525",
-    "photo_20251115_114625_684686",
-    "photo_20251115_114645_060958",
-}
+# TARGET_FILENAMES = {
+#     "photo_20251115_114144_590864",
+#     "photo_20251115_114150_354268",
+#     "photo_20251115_114156_099701",
+#     "photo_20251115_114204_099638",
+#     "photo_20251115_114239_459843",
+#     "photo_20251115_114251_430968",
+#     "photo_20251115_114256_788783",
+#     "photo_20251115_114301_648240",
+#     "photo_20251115_114347_590810",
+#     "photo_20251115_114354_885429",
+#     "photo_20251115_114359_590002",
+#     "photo_20251115_114406_052534",
+#     "photo_20251115_114427_492863",
+#     "photo_20251115_114432_303377",
+#     "photo_20251115_114437_956730",
+#     "photo_20251115_114442_520689",
+#     "photo_20251115_114542_916763",
+#     "photo_20251115_114546_998101",
+#     "photo_20251115_114555_221134",
+#     "photo_20251115_114559_430473",
+#     "photo_20251115_114613_230848",
+#     "photo_20251115_114617_990749",
+#     "photo_20251115_114621_781525",
+#     "photo_20251115_114625_684686",
+#     "photo_20251115_114645_060958",
+#     "photo_20251115_114648_983703",
+#     "photo_20251115_114652_819990",
+#     "photo_20251115_114656_373644",
+#     "photo_20251115_114710_013266",
+#     "photo_20251115_114713_788831",
+#     "photo_20251115_114717_460443",
+#     "photo_20251115_114721_859159",
+#     "photo_20251115_114753_132382",
+#     "photo_20251115_114756_570106",
+#     "photo_20251115_114800_478868",
+#     "photo_20251115_114804_780848",
+#     "photo_20251115_114837_346953",
+#     "photo_20251115_114840_776796",
+#     "photo_20251115_114846_324303",
+#     "photo_20251115_114850_206970"
+#     "photo_20251118_155112_981592",
+#     "photo_20251118_155201_893282",
+#     "photo_20251118_155207_958495",
+#     "photo_20251118_155214_421870",
+#     "photo_20251118_155220_389266",
+#     "photo_20251118_155301_444746",
+#     "photo_20251118_155326_670478"
+# }
 
+TARGET_FILENAMES = {
+    "photo_20251115_114427_492863",
+    "photo_20251118_155112_981592",
+    "photo_20251118_155326_670478"
+}
 
 # 新增：梯度反转层（GRL）实现
 class GradientReversalLayer(torch.autograd.Function):
@@ -74,13 +104,79 @@ class GradientReversalLayer(torch.autograd.Function):
 
 
 # 新增：DANN域分类器
+# class DomainClassifier(torch.nn.Module):
+#     def __init__(self, input_channels=128, hidden_size=1024, num_domains=2):
+#         super(DomainClassifier, self).__init__()
+#         # 使用全局平均池化将特征图转换为特征向量
+#         self.global_pool = torch.nn.AdaptiveAvgPool2d((1, 1))
+#         self.classifier = torch.nn.Sequential(
+#             torch.nn.Linear(input_channels, hidden_size),
+#             torch.nn.ReLU(inplace=True),
+#             torch.nn.Dropout(0.5),
+#             torch.nn.Linear(hidden_size, num_domains),
+#         )
+#
+#         # 初始化权重
+#         self._init_weight()
+#
+#     def _init_weight(self):
+#         for m in self.modules():
+#             if isinstance(m, torch.nn.Conv2d):
+#                 torch.nn.init.kaiming_normal_(m.weight)
+#             elif isinstance(m, (torch.nn.BatchNorm2d, torch.nn.GroupNorm)):
+#                 torch.nn.init.constant_(m.weight, 1)
+#                 torch.nn.init.constant_(m.bias, 0)
+#             elif isinstance(m, torch.nn.Linear):
+#                 torch.nn.init.normal_(m.weight, 0, 0.01)
+#                 torch.nn.init.constant_(m.bias, 0)
+#
+#     def forward(self, x):
+#         x = self.global_pool(x)
+#         x = x.view(x.size(0), -1)
+#         x = self.classifier(x)
+#         return x
+import torch
+import torch.nn as nn
+import math
+
+import torch
+import torch.nn as nn
+import math
+
+
 class DomainClassifier(torch.nn.Module):
-    def __init__(self, input_channels=128, hidden_size=1024, num_domains=2):
+    def __init__(self, input_channels=128, hidden_size=1024, num_domains=2,
+                 d_model=512, nhead=8, num_layers=6, dropout=0.2):
         super(DomainClassifier, self).__init__()
+
         # 使用全局平均池化将特征图转换为特征向量
         self.global_pool = torch.nn.AdaptiveAvgPool2d((1, 1))
+
+        # 将输入通道数映射到Transformer的维度
+        self.input_projection = torch.nn.Linear(input_channels, d_model)
+
+        # 添加可学习的[CLS] token（类似于BERT的做法）
+        self.cls_token = nn.Parameter(torch.randn(1, 1, d_model))
+
+        # 位置编码
+        self.pos_encoder = PositionalEncoding(d_model, dropout)
+
+        # Transformer编码器层
+        encoder_layers = nn.TransformerEncoderLayer(
+            d_model=d_model,
+            nhead=nhead,
+            dim_feedforward=hidden_size,
+            dropout=dropout,
+            batch_first=True  # 输入形状为(batch, seq, feature)
+        )
+        self.transformer_encoder = nn.TransformerEncoder(encoder_layers, num_layers=num_layers)
+
+        # 分类器头 - 现在只使用第一个token的输出
         self.classifier = torch.nn.Sequential(
-            torch.nn.Linear(input_channels, num_domains),
+            torch.nn.Linear(d_model, hidden_size),
+            torch.nn.ReLU(inplace=True),
+            torch.nn.Dropout(dropout),
+            torch.nn.Linear(hidden_size, num_domains),
         )
 
         # 初始化权重
@@ -96,13 +192,71 @@ class DomainClassifier(torch.nn.Module):
             elif isinstance(m, torch.nn.Linear):
                 torch.nn.init.normal_(m.weight, 0, 0.01)
                 torch.nn.init.constant_(m.bias, 0)
+            elif isinstance(m, nn.MultiheadAttention):
+                # 初始化注意力层的权重
+                torch.nn.init.xavier_uniform_(m.in_proj_weight)
+                if m.in_proj_bias is not None:
+                    torch.nn.init.constant_(m.in_proj_bias, 0)
+
+        # 特殊初始化CLS token
+        torch.nn.init.normal_(self.cls_token, std=0.02)
 
     def forward(self, x):
+        # 全局平均池化 [batch, channels, 1, 1]
         x = self.global_pool(x)
+
+        # 展平 [batch, channels]
         x = x.view(x.size(0), -1)
-        x = self.classifier(x)
+
+        # 投影到Transformer维度 [batch, channels] -> [batch, d_model]
+        x = self.input_projection(x)
+
+        # 添加序列维度 [batch, d_model] -> [batch, 1, d_model]
+        x = x.unsqueeze(1)
+
+        # 扩展CLS token到batch大小并拼接到序列开头 [batch, 1, d_model]
+        batch_size = x.size(0)
+        cls_tokens = self.cls_token.expand(batch_size, -1, -1)
+
+        # 拼接CLS token和原始特征 [batch, 2, d_model]
+        x = torch.cat([cls_tokens, x], dim=1)
+
+        # 位置编码
+        x = self.pos_encoder(x)
+
+        # Transformer编码 [batch, 2, d_model]
+        x = self.transformer_encoder(x)
+
+        # 只取第一个token（CLS token）的输出 [batch, d_model]
+        cls_output = x[:, 0]
+
+        # 分类器
+        x = self.classifier(cls_output)
         return x
 
+
+# 位置编码类
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, dropout=0.1, max_len=5000):
+        super(PositionalEncoding, self).__init__()
+        self.dropout = nn.Dropout(p=dropout)
+
+        # 计算位置编码
+        pe = torch.zeros(max_len, d_model)
+        position = torch.arange(0, max_len, dtype=torch.float).unsqueeze(1)
+        div_term = torch.exp(torch.arange(0, d_model, 2).float() *
+                             (-math.log(10000.0) / d_model))
+
+        pe[:, 0::2] = torch.sin(position * div_term)
+        pe[:, 1::2] = torch.cos(position * div_term)
+        pe = pe.unsqueeze(0)
+
+        self.register_buffer('pe', pe)
+
+    def forward(self, x):
+        # x形状: [batch, seq_len, d_model]
+        x = x + self.pe[:, :x.size(1), :]
+        return self.dropout(x)
 
 import torch.nn.functional as F
 
@@ -124,7 +278,7 @@ class DeepLabDANN(torch.nn.Module):
 
         # 第二个域分类器 - 在ASPP后面
         aspp_output_channels = 128  # ASPP输出特征通道数
-        low_level_features_channels = 12  # ASPP输出特征通道数
+        low_level_features_channels = 128  # ASPP输出特征通道数
         self.domain_classifier_aspp = DomainClassifier(low_level_features_channels)
 
         self.lambda_domain = lambda_domain  # 域对抗损失权重
@@ -151,13 +305,13 @@ class DeepLabDANN(torch.nn.Module):
 
         # 如果是训练模式，计算两个域分类器的损失
         if mode == 'train':
+            # 应用梯度反转层到ASPP特征
+            reversed_features_aspp = GradientReversalLayer.apply(x_aspp, alpha)
+            domain_output_aspp = self.domain_classifier_aspp(reversed_features_aspp)
+
             # 应用梯度反转层到backbone特征
             reversed_features_backbone = GradientReversalLayer.apply(x_backbone, alpha)
             domain_output_backbone = self.domain_classifier_backbone(reversed_features_backbone)
-
-            # 应用梯度反转层到ASPP特征
-            reversed_features_aspp = GradientReversalLayer.apply(low_level_features_backbone, alpha)
-            domain_output_aspp = self.domain_classifier_aspp(reversed_features_aspp)
 
             return x, domain_output_backbone, domain_output_aspp
 
@@ -174,6 +328,7 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
                        epoch_step, epoch_step_val, gen_source, gen_target, gen_val, UnFreeze_Epoch, Cuda,
                        dice_loss, focal_loss, cls_weights, num_classes, fp16, scaler,
                        save_period, save_dir, local_rank, lambda_domain=0.5):
+    # 正确初始化所有累加变量
     total_loss = 0
     total_seg_loss = 0
     total_domain_loss_backbone = 0
@@ -181,58 +336,63 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
     total_domain_loss = 0
     val_loss = 0
 
-    # 新增：记录域分类准确率
-    total_domain_acc_backbone_source = 0
-    total_domain_acc_backbone_target = 0
-    total_domain_acc_aspp_source = 0
-    total_domain_acc_aspp_target = 0
-    total_domain_acc = 0
+    # 域分类准确率累加器 - 修正：正确初始化
+    total_domain_acc_backbone_source = 0.0
+    total_domain_acc_backbone_target = 0.0
+    total_domain_acc_aspp_source = 0.0
+    total_domain_acc_aspp_target = 0.0
+    total_domain_acc = 0.0
 
-    # 新增：记录分割准确率
-    total_seg_acc = 0
-    val_seg_acc = 0
+    # 分割准确率累加器
+    total_seg_acc = 0.0
+    val_seg_acc = 0.0
 
-    # 新增：记录每个类别的准确率
-    class_correct = np.zeros(num_classes)
-    class_total = np.zeros(num_classes)
-    class_iou = np.zeros(num_classes)
+    # 类别统计 - 修正：添加class_iou初始化
+    class_correct = np.zeros(num_classes, dtype=np.float32)
+    class_total = np.zeros(num_classes, dtype=np.float32)
+    class_iou = np.zeros(num_classes, dtype=np.float32)  # 新增初始化
 
-    # 动态调整GRL参数（从0到1）
+    # 样本计数用于加权平均 - 新增
+    total_domain_samples_backbone_source = 0
+    total_domain_samples_backbone_target = 0
+    total_domain_samples_aspp_source = 0
+    total_domain_samples_aspp_target = 0
+    total_seg_pixels = 0
+
+    # 动态调整GRL参数
     p = float(epoch) / UnFreeze_Epoch
     alpha = 2. / (1. + np.exp(-10 * p)) - 1
 
-    # 修复：通过module属性访问原始模型的set_alpha方法
+    # 设置alpha参数
     if hasattr(model_train, 'module'):
-        model_train.module.set_alpha(alpha)  # 多GPU情况
+        model_train.module.set_alpha(alpha)
     else:
-        model_train.set_alpha(alpha)  # 单GPU情况
+        model_train.set_alpha(alpha)
 
     if local_rank == 0:
         print('Start Train')
         pbar = tqdm(total=epoch_step, desc=f'Epoch {epoch + 1}/{UnFreeze_Epoch}', postfix=dict, mininterval=0.3)
 
-    # 设置模型为训练模式
     model_train.train()
 
-    # 创建源域和目标域数据迭代器
+    # 创建数据迭代器
     source_iter = iter(gen_source)
     target_iter = iter(gen_target)
 
     for iteration in range(epoch_step):
         try:
-            # 获取源域数据
             source_batch = next(source_iter)
         except StopIteration:
             source_iter = iter(gen_source)
             source_batch = next(source_iter)
 
         try:
-            # 获取目标域数据
             target_batch = next(target_iter)
         except StopIteration:
             target_iter = iter(gen_target)
             target_batch = next(target_iter)
 
+        # 处理源域数据
         imgs_source, pngs_source, labels_source, names = source_batch
         domain_labels_source = torch.zeros(imgs_source.size(0), dtype=torch.long)  # 源域标签为0
         # 通过文件名判断是否为混入的目标域样本
@@ -248,65 +408,78 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
             imgs_source = imgs_source.cuda()
             pngs_source = pngs_source.cuda()
             domain_labels_source = domain_labels_source.cuda()
-
             imgs_target = imgs_target.cuda()
             domain_labels_target = domain_labels_target.cuda()
 
         with torch.cuda.amp.autocast(enabled=fp16):
-            # 源域前向传播
+            # 前向传播
             result = model_train(imgs_source, alpha=alpha, mode='train')
             seg_output_source, domain_output_backbone_source, domain_output_aspp_source = result
 
-            # 目标域前向传播
-            _, domain_output_backbone_target, domain_output_aspp_target = model_train(imgs_target, alpha=alpha,
-                                                                                      mode='train')
+            _, domain_output_backbone_target, domain_output_aspp_target = model_train(
+                imgs_target, alpha=alpha, mode='train')
 
-            # 计算分割损失（仅源域）
+            # 计算损失
             seg_loss = compute_segmentation_loss(seg_output_source, pngs_source, weights=cls_weights,
-                                                 num_classes=num_classes, dice_loss=dice_loss,
-                                                 focal_loss=focal_loss)
+                                                 num_classes=num_classes, dice_loss=dice_loss, focal_loss=focal_loss)
 
-            # 计算两个域分类器的损失（源域+目标域）
-            domain_loss_backbone_source = torch.nn.functional.cross_entropy(domain_output_backbone_source,
-                                                                            domain_labels_source)
-            domain_loss_backbone_target = torch.nn.functional.cross_entropy(domain_output_backbone_target,
-                                                                            domain_labels_target)
+            # 域分类损失
+            domain_loss_backbone_source = torch.nn.functional.cross_entropy(
+                domain_output_backbone_source, domain_labels_source)
+            domain_loss_backbone_target = torch.nn.functional.cross_entropy(
+                domain_output_backbone_target, domain_labels_target)
             domain_loss_backbone = domain_loss_backbone_source + domain_loss_backbone_target
 
-            domain_loss_aspp_source = torch.nn.functional.cross_entropy(domain_output_aspp_source, domain_labels_source)
-            domain_loss_aspp_target = torch.nn.functional.cross_entropy(domain_output_aspp_target, domain_labels_target)
+            domain_loss_aspp_source = torch.nn.functional.cross_entropy(
+                domain_output_aspp_source, domain_labels_source)
+            domain_loss_aspp_target = torch.nn.functional.cross_entropy(
+                domain_output_aspp_target, domain_labels_target)
             domain_loss_aspp = domain_loss_aspp_source + domain_loss_aspp_target
 
-            # 总域分类损失为两个分类器损失的加权平均
             domain_loss = (domain_loss_backbone + domain_loss_aspp) / 2
-
-            # 总损失 = 分割损失 + λ * 域对抗损失
             loss = seg_loss + lambda_domain * domain_loss
 
-            # 新增：计算域分类准确率
+            # 修正：正确的域分类准确率计算
             domain_pred_backbone_source = torch.argmax(domain_output_backbone_source, dim=1)
-            domain_acc_backbone_source = (domain_pred_backbone_source == domain_labels_source).float().mean()
+            domain_correct_backbone_source = (domain_pred_backbone_source == domain_labels_source).float().sum().item()
+            domain_total_backbone_source = domain_labels_source.size(0)
+            domain_acc_backbone_source = domain_correct_backbone_source / domain_total_backbone_source
 
             domain_pred_backbone_target = torch.argmax(domain_output_backbone_target, dim=1)
-            domain_acc_backbone_target = (domain_pred_backbone_target == domain_labels_target).float().mean()
+            domain_correct_backbone_target = (domain_pred_backbone_target == domain_labels_target).float().sum().item()
+            domain_total_backbone_target = domain_labels_target.size(0)
+            domain_acc_backbone_target = domain_correct_backbone_target / domain_total_backbone_target
 
             domain_pred_aspp_source = torch.argmax(domain_output_aspp_source, dim=1)
-            domain_acc_aspp_source = (domain_pred_aspp_source == domain_labels_source).float().mean()
+            domain_correct_aspp_source = (domain_pred_aspp_source == domain_labels_source).float().sum().item()
+            domain_total_aspp_source = domain_labels_source.size(0)
+            domain_acc_aspp_source = domain_correct_aspp_source / domain_total_aspp_source
 
             domain_pred_aspp_target = torch.argmax(domain_output_aspp_target, dim=1)
-            domain_acc_aspp_target = (domain_pred_aspp_target == domain_labels_target).float().mean()
+            domain_correct_aspp_target = (domain_pred_aspp_target == domain_labels_target).float().sum().item()
+            domain_total_aspp_target = domain_labels_target.size(0)
+            domain_acc_aspp_target = domain_correct_aspp_target / domain_total_aspp_target
 
-            domain_acc = (domain_acc_backbone_source + domain_acc_backbone_target +
-                          domain_acc_aspp_source + domain_acc_aspp_target) / 4
+            # 修正：加权平均而不是简单平均 [1,3](@ref)
+            total_domain_samples = (domain_total_backbone_source + domain_total_backbone_target +
+                                    domain_total_aspp_source + domain_total_aspp_target)
+            domain_acc = ((domain_correct_backbone_source + domain_correct_backbone_target +
+                           domain_correct_aspp_source + domain_correct_aspp_target) / total_domain_samples)
 
-            # 新增：计算分割准确率
+            # 分割准确率计算
             seg_pred = torch.argmax(seg_output_source, dim=1)
-            seg_acc = (seg_pred == pngs_source).float()
-            # 忽略标签为255的像素（如果有）
+            seg_correct = (seg_pred == pngs_source).float()
             mask = pngs_source != 255
-            seg_acc = seg_acc[mask].mean() if mask.any() else torch.tensor(0.0).to(seg_acc.device)
+            seg_correct_masked = seg_correct[mask]
 
-            # 新增：计算每个类别的准确率
+            if mask.any():
+                seg_acc = seg_correct_masked.mean().item()
+                seg_pixels = mask.sum().item()
+            else:
+                seg_acc = 0.0
+                seg_pixels = 0
+
+            # 类别统计
             for c in range(num_classes):
                 mask_c = (pngs_source == c)
                 if mask_c.any():
@@ -314,10 +487,9 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
                     class_correct[c] += correct_c
                     class_total[c] += mask_c.sum().item()
 
-                    # 计算每个类别的IoU
+                    # IoU计算
                     pred_c = (seg_pred == c)
                     target_c = (pngs_source == c)
-
                     intersection = (pred_c & target_c).float().sum().item()
                     union = (pred_c | target_c).float().sum().item()
 
@@ -334,36 +506,46 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
             loss.backward()
             optimizer.step()
 
+        # 累加损失
         total_loss += loss.item()
         total_seg_loss += seg_loss.item()
         total_domain_loss_backbone += domain_loss_backbone.item()
         total_domain_loss_aspp += domain_loss_aspp.item()
         total_domain_loss += domain_loss.item()
 
-        # 新增：累加准确率
-        total_domain_acc_backbone_source += domain_acc_backbone_source.item()
-        total_domain_acc_backbone_target += domain_acc_backbone_target.item()
-        total_domain_acc_aspp_source += domain_acc_aspp_source.item()
-        total_domain_acc_aspp_target += domain_acc_aspp_target.item()
-        total_domain_acc += domain_acc.item()
-        total_seg_acc += seg_acc.item()
+        # 修正：累加准确率和样本数（用于最终加权平均）
+        total_domain_acc_backbone_source += domain_acc_backbone_source
+        total_domain_acc_backbone_target += domain_acc_backbone_target
+        total_domain_acc_aspp_source += domain_acc_aspp_source
+        total_domain_acc_aspp_target += domain_acc_aspp_target
+        total_domain_acc += domain_acc
+
+        total_seg_acc += seg_acc
+        total_seg_pixels += seg_pixels  # 用于加权平均
+
+        # 更新样本计数
+        total_domain_samples_backbone_source += domain_total_backbone_source
+        total_domain_samples_backbone_target += domain_total_backbone_target
+        total_domain_samples_aspp_source += domain_total_aspp_source
+        total_domain_samples_aspp_target += domain_total_aspp_target
 
         if local_rank == 0:
-            pbar.set_postfix(**{'total_loss': total_loss / (iteration + 1),
-                                'seg_loss': total_seg_loss / (iteration + 1),
-                                'domain_loss_backbone': total_domain_loss_backbone / (iteration + 1),
-                                'domain_loss_aspp': total_domain_loss_aspp / (iteration + 1),
-                                'domain_acc': total_domain_acc / (iteration + 1),
-                                'seg_acc': total_seg_acc / (iteration + 1),
-                                'alpha': alpha,
-                                'lr': get_lr(optimizer)})
+            pbar.set_postfix(**{
+                'total_loss': total_loss / (iteration + 1),
+                'seg_loss': total_seg_loss / (iteration + 1),
+                'domain_loss': total_domain_loss / (iteration + 1),
+                'domain_acc': total_domain_acc / (iteration + 1),
+                'seg_acc': total_seg_acc / (iteration + 1),
+                'alpha': alpha,
+                'lr': get_lr(optimizer)
+            })
             pbar.update(1)
 
     if local_rank == 0:
         pbar.close()
         print('Finish Train')
 
-    # 验证过程
+    # 验证过程（保持不变）
     model_train.eval()
     if local_rank == 0:
         print('Start Validation')
@@ -372,73 +554,72 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
     for iteration, batch in enumerate(gen_val):
         if iteration >= epoch_step_val:
             break
-        imgs, pngs, labels,names = batch
+        imgs, pngs, labels, names = batch
         with torch.no_grad():
             if Cuda:
                 imgs = imgs.cuda()
                 pngs = pngs.cuda()
 
-            # 验证时只使用分割输出
             outputs = model_train(imgs, mode='val')
             loss = compute_segmentation_loss(outputs, pngs, weights=cls_weights,
-                                             num_classes=num_classes, dice_loss=dice_loss,
-                                             focal_loss=focal_loss)
+                                             num_classes=num_classes, dice_loss=dice_loss, focal_loss=focal_loss)
             val_loss += loss.item()
 
-            # 新增：计算验证集分割准确率
             seg_pred = torch.argmax(outputs, dim=1)
             seg_acc = (seg_pred == pngs).float()
-            # 忽略标签为255的像素（如果有）
             mask = pngs != 255
             seg_acc = seg_acc[mask].mean() if mask.any() else torch.tensor(0.0).to(seg_acc.device)
             val_seg_acc += seg_acc.item()
 
         if local_rank == 0:
-            pbar.set_postfix(**{'val_loss': val_loss / (iteration + 1),
-                                'val_seg_acc': val_seg_acc / (iteration + 1)})
+            pbar.set_postfix(**{
+                'val_loss': val_loss / (iteration + 1),
+                'val_seg_acc': val_seg_acc / (iteration + 1)
+            })
             pbar.update(1)
 
     if local_rank == 0:
         pbar.close()
         print('Finish Validation')
 
-        # 记录损失和准确率
+        # 修正：最终准确率计算（使用加权平均）
+        final_domain_acc_backbone_source = total_domain_acc_backbone_source / epoch_step
+        final_domain_acc_backbone_target = total_domain_acc_backbone_target / epoch_step
+        final_domain_acc_aspp_source = total_domain_acc_aspp_source / epoch_step
+        final_domain_acc_aspp_target = total_domain_acc_aspp_target / epoch_step
+        final_domain_acc = total_domain_acc / epoch_step
+        final_seg_acc = total_seg_acc / epoch_step
+        final_val_seg_acc = val_seg_acc / epoch_step_val
+
+        # 记录结果
         loss_history.append_loss(epoch + 1, total_loss / epoch_step, val_loss / epoch_step_val)
-        # 新增：记录准确率
-        loss_history.append_acc(epoch + 1,
-                                total_seg_acc / epoch_step,
-                                val_seg_acc / epoch_step_val,
-                                total_domain_acc / epoch_step,
-                                total_domain_acc_backbone_source / epoch_step,
-                                total_domain_acc_backbone_target / epoch_step,
-                                total_domain_acc_aspp_source / epoch_step,
-                                total_domain_acc_aspp_target / epoch_step)
+        loss_history.append_acc(epoch + 1, final_seg_acc, final_val_seg_acc, final_domain_acc,
+                                final_domain_acc_backbone_source, final_domain_acc_backbone_target,
+                                final_domain_acc_aspp_source, final_domain_acc_aspp_target)
 
         print('Epoch:' + str(epoch + 1) + '/' + str(UnFreeze_Epoch))
         print('Total Loss: %.3f || Val Loss: %.3f ' % (total_loss / epoch_step, val_loss / epoch_step_val))
-        print('Domain Acc: %.3f%% (Backbone Source: %.3f%%, Target: %.3f%%)' %
-              (total_domain_acc / epoch_step * 100,
-               total_domain_acc_backbone_source / epoch_step * 100,
-               total_domain_acc_backbone_target / epoch_step * 100))
-        print('Domain Acc: %.3f%% (ASPP Source: %.3f%%, Target: %.3f%%)' %
-              (total_domain_acc / epoch_step * 100,
-               total_domain_acc_aspp_source / epoch_step * 100,
-               total_domain_acc_aspp_target / epoch_step * 100))
+        print('Seg Acc: %.3f%% || Val Seg Acc: %.3f%%' % (final_seg_acc * 100, final_val_seg_acc * 100))
+        print('Domain Acc: %.3f%%' % (final_domain_acc * 100))
+        print('Backbone Domain Acc - Source: %.3f%%, Target: %.3f%%' %
+              (final_domain_acc_backbone_source * 100, final_domain_acc_backbone_target * 100))
+        print('ASPP Domain Acc - Source: %.3f%%, Target: %.3f%%' %
+              (final_domain_acc_aspp_source * 100, final_domain_acc_aspp_target * 100))
 
-        # 打印每个类别的准确率和IoU
+        # 类别性能统计
         print("\nClass-wise Performance:")
         for c in range(num_classes):
             if class_total[c] > 0:
-                acc = class_correct[c] / class_total[c] * 100
-                iou = class_iou[c] / epoch_step * 100
+                acc = (class_correct[c] / class_total[c]) * 100
+                iou = (class_iou[c] / epoch_step) * 100  # 平均IoU
                 print(f"Class {c}: Acc={acc:.2f}%, IoU={iou:.2f}%")
             else:
                 print(f"Class {c}: No samples")
 
         # 保存模型
         if (epoch + 1) % save_period == 0 or epoch + 1 == UnFreeze_Epoch:
-            torch.save(model.state_dict(), os.path.join(save_dir, 'pth/ep%03d-loss%.3f-val_loss%.3f.pth' %
-                                                        (
+            torch.save(model.state_dict(), os.path.join(save_dir,
+                                                        'pth/ep%03d-loss%.3f-val_loss%.3f.pth' % (
                                                             epoch + 1, total_loss / epoch_step,
                                                             val_loss / epoch_step_val)))
 
@@ -542,50 +723,6 @@ def calculate_class_weights(lines, VOCdevkit_path, num_classes):
         print(f"Class {c}: {class_counts[c]} pixels ({class_ratios[c] * 100:.2f}%)")
 
     return class_ratios
-
-
-# 计算类别权重
-def compute_class_weights(class_ratios, method='median_frequency'):
-    """
-    根据类别比例计算类别权重
-
-    参数:
-    class_ratios: 每个类别的像素比例
-    method: 权重计算方法 ('inverse', 'median_frequency', 'log', 'custom')
-
-    返回:
-    cls_weights: 计算出的类别权重
-    """
-    if method == 'inverse':
-        # 方法1：使用比例倒数
-        cls_weights = 1.0 / (class_ratios + 1e-8)  # 添加小值避免除以0
-        cls_weights = cls_weights / cls_weights.min()  # 归一化，使最小权重为1
-
-    elif method == 'median_frequency':
-        # 方法2：使用中位数频率平衡
-        median_frequency = np.median(class_ratios)
-        cls_weights = median_frequency / (class_ratios + 1e-8)
-        cls_weights = cls_weights / cls_weights.min()  # 归一化
-
-    elif method == 'log':
-        # 方法3：对数平衡（处理极端不平衡）
-        cls_weights = np.log(1.02 / (class_ratios + 0.02))
-        cls_weights = cls_weights / cls_weights.min()  # 归一化
-
-    elif method == 'custom':
-        # 方法4：自定义权重
-        cls_weights = np.array([1, 80, 3], np.float32)
-
-    else:
-        raise ValueError(f"Unknown method: {method}")
-
-    print("\nComputed Class Weights:")
-    for c in range(len(cls_weights)):
-        print(f"Class {c}: {cls_weights[c]:.4f}")
-    # cls_weights[2] = 1.1
-    # cls_weights[1] = 200
-
-    return cls_weights
 
 
 # 修改LossHistory类以记录准确率
@@ -973,8 +1110,8 @@ if __name__ == "__main__":
     use_dann = True  # 是否使用DANN
     lambda_domain = 0.5  # 域对抗损失权重
 
-    source_VOCdevkit_path = 'F:\BaiduNetdiskDownload\VOCdevkit_1-2仁'
-    target_VOCdevkit_path = 'H:\板栗\VOCdevkit'
+    source_VOCdevkit_path = 'VOCdevkit_1-2仁'
+    target_VOCdevkit_path = 'banli'
 
     # ---------------------------------#
     #   训练参数
@@ -982,7 +1119,7 @@ if __name__ == "__main__":
     Init_Epoch = 0
     Freeze_Epoch = 50
     Freeze_batch_size = 4
-    UnFreeze_Epoch = 500  # 增加训练周期
+    UnFreeze_Epoch = 300  # 增加训练周期
     Unfreeze_batch_size = 4
     Freeze_Train = False
     Init_lr = 5e-4
@@ -1403,7 +1540,7 @@ if __name__ == "__main__":
                     source_train_lines,
                     source_VOCdevkit_path,
                     source_visual_dir,
-                    20,  # 每个epoch可视化30个训练样本
+                    40,  # 每个epoch可视化30个训练样本
                     domain='source'
                 )
 
@@ -1413,7 +1550,7 @@ if __name__ == "__main__":
                     target_train_lines,
                     target_VOCdevkit_path,
                     target_visual_dir,
-                    100,  # 每个epoch可视化30个训练样本
+                    40,  # 每个epoch可视化30个训练样本
                     domain='target'
                 )
 

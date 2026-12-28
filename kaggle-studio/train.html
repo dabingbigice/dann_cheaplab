@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DANN CheapLab · 云端训练控制台</title>
+<style>
+  :root{
+    --bg:#0b0f17; --panel:#131a26; --panel2:#0f1621; --line:#263244; --line2:#1b2636;
+    --fg:#e6edf6; --muted:#8595ab; --dim:#5c6b80;
+    --ok:#3fb950; --fail:#f85149; --warn:#e3b341; --acc:#58a6ff; --acc2:#a371f7; --cyan:#39c5cf; --amber:#eba852;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--fg);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:14px;line-height:1.5}
+  .wrap{max-width:1440px;margin:0 auto;padding:20px 24px 60px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  header h1{font-size:20px;margin:0;font-weight:650;letter-spacing:.3px}
+  header .sub{color:var(--muted);font-size:12.5px}
+  .nav{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .nav a{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:9px;border:1px solid var(--line);
+      background:var(--panel);color:var(--fg);font-size:13px;text-decoration:none;transition:.15s}
+  .nav a:hover{border-color:var(--acc);background:#182333}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+  .card h2{font-size:12.5px;color:var(--muted);font-weight:650;margin:0 0 12px;text-transform:uppercase;letter-spacing:.8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .card h2 .spacer{flex:1}
+  .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .grid2{display:grid;grid-template-columns:1.25fr .95fr;gap:14px}
+  @media(max-width:1050px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2{grid-template-columns:1fr}}
+  label.fld{display:block}
+  label.fld .lb{display:block;color:var(--muted);font-size:11.5px;margin-bottom:4px}
+  select,input[type=text],input[type=number],input[type=password]{width:100%;background:var(--panel2);border:1px solid var(--line2);border-radius:8px;
+      color:var(--fg);padding:7px 9px;font-size:13px;font-family:inherit;outline:none}
+  select:focus,input:focus{border-color:var(--acc)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 14px;border-radius:9px;border:1px solid var(--line);
+      background:var(--panel);color:var(--fg);font-size:13px;cursor:pointer;font-family:inherit;transition:.15s}
+  .btn:hover{border-color:var(--acc)}
+  .btn.primary{background:linear-gradient(135deg,#1f6feb,#a371f7);border:none;font-weight:650;color:#fff}
+  .btn.primary:disabled{opacity:.55;cursor:not-allowed}
+  .btn.sm{padding:4px 10px;font-size:11.5px}
+  .btn.danger{border-color:rgba(248,81,73,.42);color:#ff9d97;background:rgba(248,81,73,.08)}
+  .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .kv{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;color:var(--muted)}
+  .kv b{color:var(--fg);font-weight:600}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid var(--line2);background:var(--panel2)}
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+  .pill.on .dot{background:var(--ok);box-shadow:0 0 0 3px rgba(63,185,80,.18)}
+  .pill.err .dot{background:var(--fail)}
+  .pill.warn .dot{background:var(--warn)}
+  .jobbar{height:12px;background:var(--panel2);border:1px solid var(--line2);border-radius:7px;overflow:hidden;margin:8px 0}
+  .jobfill{height:100%;width:0;border-radius:7px;transition:width .4s;background:linear-gradient(90deg,#eba852,#58a6ff,#a371f7)}
+  .joblist{display:flex;flex-direction:column;gap:8px}
+  .jobitem{border:1px solid var(--line2);border-radius:10px;padding:10px 12px;background:var(--panel2);cursor:pointer;transition:.15s}
+  .jobitem:hover{border-color:var(--acc)}
+  .jobitem.on{border-color:var(--amber);background:linear-gradient(135deg,rgba(235,168,82,.10),rgba(20,28,42,.9))}
+  .jobitem .jt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12.5px}
+  .jobitem .jt b{font-weight:650}
+  .jobitem .js{font-size:11.5px;color:var(--muted);margin-top:3px}
+  pre.log{background:#070b12;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;margin:0;max-height:340px;overflow:auto;
+      font-family:Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;color:#c7d3e4;white-space:pre-wrap;word-break:break-word}
+  .thumb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+  .thumb{background:#0b111b;border:1px solid var(--line2);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--muted)}
+  .thumb img{display:block;width:100%;height:88px;object-fit:cover}
+  .thumb .tn{font-size:10.5px;padding:4px 6px;word-break:break-all}
+  .flist{max-height:260px;overflow:auto;font-size:11.5px;border:1px solid var(--line2);border-radius:9px}
+  .frow{display:flex;justify-content:space-between;gap:8px;padding:5px 9px;border-bottom:1px solid var(--line2)}
+  .frow:last-child{border-bottom:none}
+  .frow a{color:#9fc6ff;text-decoration:none;word-break:break-all}
+  .frow span{color:var(--muted);white-space:nowrap}
+  .stat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+  .stat div{background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:8px 10px}
+  .stat .sl{font-size:10.5px;color:var(--muted)}
+  .stat .sv{font-size:16px;font-weight:650;margin-top:2px}
+  .muted{color:var(--muted);font-size:12px}
+  .toast{position:fixed;right:22px;bottom:22px;background:#182333;border:1px solid var(--acc);color:var(--fg);padding:10px 14px;border-radius:10px;
+      font-size:12.5px;max-width:420px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:99}
+  .toast.show{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>🧠 DANN CheapLab · 云端训练控制台</h1>
+      <div class="sub">源域核桃仁 → 目标域板栗仁 · DeepLabV3+ DANN · Kaggle 云端 GPU 训练 · 实时回传本地</div>
+    </div>
+    <div class="nav">
+      <a href="/video">🎬 视频工坊</a>
+      <a href="javascript:void(0)" onclick="openAccounts()">⚙ Kaggle 账号管理</a>
+      <span class="pill" id="credPill"><span class="dot"></span><span id="credText">检测中…</span></span>
+      <span class="pill" id="jupPill"><span class="dot"></span><span id="jupText">Jupyter…</span></span>
+    </div>
+  </header>
+
+  <div id="kgAccountBar" class="kg-abar"></div>
+
+  <div class="card">
+    <h2>⚙ 训练配置 <span class="spacer"></span><span class="muted" id="cfgHint">修改后点击保存</span></h2>
+    <div class="grid">
+      <label class="fld"><span class="lb">训练轮数 epochs</span><input type="number" id="c_epochs" min="1" max="2000"></label>
+      <label class="fld"><span class="lb">Batch Size</span><input type="number" id="c_batch_size" min="1" max="64"></label>
+      <label class="fld"><span class="lb">学习率 lr</span><input type="text" id="c_lr"></label>
+      <label class="fld"><span class="lb">域对抗权重 lambda_domain</span><input type="text" id="c_lambda_domain"></label>
+      <label class="fld"><span class="lb">保存周期 save_period</span><input type="number" id="c_save_period" min="1" max="100"></label>
+      <label class="fld"><span class="lb">mIoU 评估周期 eval_period</span><input type="number" id="c_eval_period" min="1" max="200"></label>
+      <label class="fld"><span class="lb">每 epoch 可视化张数（源/目标各）</span><input type="number" id="c_visual_num" min="0" max="100"></label>
+      <label class="fld"><span class="lb">DataLoader num_workers</span><input type="number" id="c_num_workers" min="0" max="16"></label>
+      <label class="fld"><span class="lb">云端 GPU 机型</span>
+        <select id="c_machine_shape">
+          <option value="NvidiaTeslaT4">NvidiaTeslaT4（免费额度）</option>
+          <option value="NvidiaTeslaP100">NvidiaTeslaP100</option>
+          <option value="NvidiaL4x4">NvidiaL4x4</option>
+          <option value="NvidiaH100">NvidiaH100</option>
+        </select>
+      </label>
+      <label class="fld"><span class="lb">数据集 slug</span><input type="text" id="c_dataset_slug"></label>
+      <label class="fld"><span class="lb">训练 Kernel 名</span><input type="text" id="c_kernel_slug"></label>
+      <label class="fld"><span class="lb">断点续训权重（可选）</span><select id="resumeSel"></select></label>
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="saveConfig()">💾 保存配置</button>
+      <button class="btn primary" id="submitBtn" onclick="submitJob()">🚀 提交云端训练</button>
+      <span class="muted" id="submitHint">提交后自动：打包数据集 → 上传 Kaggle → 推送训练 Notebook → 实时拉回日志/权重/可视化</span>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>📦 数据集（VOCdevkit_1-2仁 + banli） <span class="spacer"></span><span class="muted" id="dsHint"></span></h2>
+      <div class="kv" id="dsInfo"><span class="muted">加载中…</span></div>
+      <div class="jobbar"><div class="jobfill" id="dsFill"></div></div>
+      <div class="actions">
+        <button class="btn" onclick="prepareDataset(false)">📤 打包并上传数据集</button>
+        <button class="btn sm" onclick="prepareDataset(true)">强制重建并重新上传</button>
+        <span class="muted">上传一次后按 tar 指纹去重，后续任务直接复用</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🔗 Jupyter 直连（实时拉取通道）</h2>
+      <div class="kv" id="jupInfo"><span class="muted">加载中…</span></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <input type="text" id="jupUrl" placeholder="粘贴 Kaggle Notebook 的 Jupyter Proxy URL（https://kkb-production.jupyter-proxy.kaggle.net/k/.../proxy）" style="flex:1;min-width:260px">
+        <button class="btn sm" onclick="setJupyter(false)">保存</button>
+        <button class="btn sm" onclick="setJupyter(true)">清除</button>
+      </div>
+      <div class="muted" style="margin-top:6px">Jupyter 在线时每轮轮询会实时拉取进度 JSON、训练日志与 logs/ 下新增文件；离线时退回 Kaggle API 日志。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>📋 训练任务 <span class="spacer"></span>
+      <button class="btn sm" onclick="openFolder()">📂 打开本地产物目录</button>
+    </h2>
+    <div class="joblist" id="jobList"><span class="muted">暂无任务</span></div>
+  </div>
+
+  <div id="detailCard" class="card" style="display:none">
+    <h2>📈 当前任务详情 <span class="spacer"></span><span class="muted" id="detailId"></span>
+      <button class="btn sm" onclick="syncNow()">🔄 立即同步</button>
+      <button class="btn sm danger" onclick="cancelJob()">⏹ 取消</button>
+      <button class="btn sm" onclick="openFolder(DETAIL_ID)">📂 打开目录</button>
+    </h2>
+    <div class="stat">
+      <div><div class="sl">状态</div><div class="sv" id="dStatus">—</div></div>
+      <div><div class="sl">进度（epoch）</div><div class="sv" id="dEpoch">—</div></div>
+      <div><div class="sl">Total Loss / Val Loss</div><div class="sv" id="dLoss">—</div></div>
+      <div><div class="sl">同步文件 / 大小</div><div class="sv" id="dSync">—</div></div>
+    </div>
+    <div class="jobbar"><div class="jobfill" id="dFill"></div></div>
+    <div class="kv" id="dMeta"></div>
+    <div class="grid2" style="margin-top:12px">
+      <div>
+        <h2 style="margin-bottom:6px">🖼 本地同步的可视化产物</h2>
+        <div class="thumb-grid" id="dThumbs"><span class="muted">暂无图片</span></div>
+      </div>
+      <div>
+        <h2 style="margin-bottom:6px">📁 同步文件（含权重 .pth）</h2>
+        <div class="flist" id="dFiles"></div>
+      </div>
+    </div>
+    <h2 style="margin:14px 0 6px">🖥 云端实时日志</h2>
+    <pre class="log" id="dLog">（暂无日志）</pre>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/account_bar.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtSize = n => { n = Number(n||0); if(n>=1073741824) return (n/1073741824).toFixed(2)+' GB'; if(n>=1048576) return (n/1048576).toFixed(1)+' MB'; if(n>=1024) return (n/1024).toFixed(0)+' KB'; return n+' B'; };
+let DETAIL_ID = '';
+let STATUS = null;
+let CFG_LOADED = false;
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window.__tt); window.__tt=setTimeout(()=>t.classList.remove('show'),3200); }
+async function api(url, opt){ try{ const r = await fetch(url, opt); return await r.json(); }catch(e){ return {ok:false, err:String(e)}; } }
+function post(url, body){ return api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})}); }
+function openAccounts(){ if(window.KG_ACCOUNT_BAR && KG_ACCOUNT_BAR.openManager) KG_ACCOUNT_BAR.openManager(); else location.reload(); }
+
+function fillConfig(cfg){
+  if(CFG_LOADED || !cfg) return;
+  CFG_LOADED = true;
+  ['epochs','batch_size','lr','lambda_domain','save_period','eval_period','visual_num','num_workers','dataset_slug','kernel_slug','machine_shape'].forEach(k=>{
+    const el = $('c_'+k); if(el && cfg[k] !== undefined) el.value = cfg[k];
+  });
+}
+function readConfig(){
+  const o = {};
+  ['epochs','batch_size','save_period','eval_period','visual_num','num_workers'].forEach(k=>o[k]=parseInt($('c_'+k).value,10));
+  ['lr','lambda_domain'].forEach(k=>o[k]=parseFloat($('c_'+k).value));
+  ['dataset_slug','kernel_slug','machine_shape'].forEach(k=>o[k]=$('c_'+k).value.trim());
+  return o;
+}
+async function saveConfig(){ const r = await post('/api/train/config', readConfig()); if(r.ok){ toast('配置已保存'); } else toast(r.err||'保存失败'); tick(); }
+
+async function submitJob(){
+  const cfg = readConfig();
+  const rs = $('resumeSel').value;
+  const payload = Object.assign({}, cfg);
+  if(rs){ payload.resume_job = rs.split('|')[0]; payload.resume_file = rs.split('|')[1]; }
+  $('submitBtn').disabled = true;
+  const r = await post('/api/train/submit', payload);
+  $('submitBtn').disabled = false;
+  if(r.ok){ toast('已提交：'+(r.job&&r.job.id)); DETAIL_ID = r.job.id; tick(); }
+  else toast(r.err || '提交失败');
+}
+
+async function prepareDataset(force){
+  const r = await post('/api/train/dataset/prepare', {force:!!force});
+  toast(r.ok ? (r.message || ('开始处理数据集：'+r.owner+'/'+r.slug)) : (r.err||'失败'));
+  tick();
+}
+async function setJupyter(clear){
+  const r = await post('/api/train/jupyter', clear ? {clear:true} : {url:$('jupUrl').value.trim()});
+  toast(r.ok ? (clear ? '已清除 Jupyter URL' : 'Jupyter URL 已保存') : (r.err||'失败'));
+  if(r.ok && !clear) $('jupUrl').value = '';
+  tick();
+}
+async function syncNow(){ if(!DETAIL_ID) return; const r = await post('/api/train/sync', {id:DETAIL_ID}); toast(r.ok?'已同步':'同步失败'); tickDetail(); tick(); }
+async function cancelJob(){ if(!DETAIL_ID) return; const r = await post('/api/train/cancel', {id:DETAIL_ID}); toast(r.ok?'已取消（云端 kernel 可能仍在运行）':(r.err||'失败')); tick(); tickDetail(); }
+async function openFolder(id){ const r = await post('/api/train/open', id?{id}:{}); toast(r.ok?('已打开 '+r.dir):(r.err||'打开失败')); }
+
+function pill(el, textEl, ok, text, cls){ el.className = 'pill ' + (ok ? (cls||'on') : (cls||'')); $(textEl).textContent = text; }
+
+function renderStatus(d){
+  STATUS = d;
+  fillConfig(d.config);
+  const c = d.credentials || {};
+  pill($('credPill'), 'credText', !!c.configured, c.configured ? ('Kaggle: '+(c.username||c.api_owner||'已配置')) : 'Kaggle 凭证未配置', c.configured ? 'on' : 'err');
+  const j = d.jupyter || {};
+  pill($('jupPill'), 'jupText', !!j.online, j.online ? 'Jupyter 在线' : (j.configured ? 'Jupyter 离线' : 'Jupyter 未配置'), j.online ? 'on' : (j.configured ? 'warn' : ''));
+  // 数据集
+  const ds = d.dataset || {}; const live = ds.live || {}; const up = ds.uploaded || {}; const meta = ds.meta || {};
+  const pct = Number(live.progress || (live.stage==='ready'?100:0));
+  $('dsFill').style.width = pct + '%';
+  $('dsHint').textContent = live.message || '';
+  $('dsInfo').innerHTML = [
+    `<span>本地 tar：<b>${ds.tar_exists ? fmtSize(ds.tar_size) : '未生成'}</b></span>`,
+    `<span>源数据：<b>${meta.files||0} 个文件 / ${fmtSize(meta.bytes||0)}</b></span>`,
+    `<span>已上传：<b>${up.ref ? esc(up.ref)+(up.version?(' v'+up.version):'') : '未上传'}</b></span>`,
+    `<span>上传时间：<b>${esc(up.uploaded_at||'—')}</b></span>`,
+    `<span>数据集状态：<b>${esc(live.stage||'idle')}</b>${live.error?(' · '+esc(live.error)):''}</span>`,
+  ].join('');
+  // Jupyter
+  $('jupInfo').innerHTML = [
+    `<span>状态：<b>${j.online ? '在线' : (j.configured ? '离线' : '未配置')}</b></span>`,
+    `<span>地址：<b>${esc(j.masked_url||'—')}</b></span>`,
+    j.err ? `<span>说明：<b>${esc(j.err)}</b></span>` : '',
+  ].join('');
+  // 续训候选
+  const sel = $('resumeSel'); const cur = sel.value;
+  const cands = d.resume_candidates || [];
+  sel.innerHTML = '<option value="">不使用（从头训练）</option>' + cands.map(c=>
+    `<option value="${esc(c.job_id)}|${esc(c.file)}">${esc(c.label)} · ${fmtSize(c.size)}</option>`).join('');
+  if([...sel.options].some(o=>o.value===cur)) sel.value = cur;
+  // 任务列表
+  const jobs = d.jobs || [];
+  if(!jobs.length){ $('jobList').innerHTML = '<span class="muted">暂无任务</span>'; }
+  else {
+    if(!DETAIL_ID || !jobs.some(x=>x.id===DETAIL_ID)) DETAIL_ID = jobs[0].id;
+    $('jobList').innerHTML = jobs.map(x=>{
+      const st = x.status || '';
+      const cls = st==='complete' ? 'on' : (st==='error'||st==='timeout' ? 'err' : (st==='cancelled' ? 'warn' : 'warn'));
+      const ep = x.total_epochs ? `${x.epoch||0}/${x.total_epochs}` : '—';
+      const loss = (x.loss!=null) ? `loss ${Number(x.loss).toFixed(3)} / val ${Number(x.val_loss||0).toFixed(3)}` : '';
+      return `<div class="jobitem ${x.id===DETAIL_ID?'on':''}" onclick="selectJob('${esc(x.id)}')">
+        <div class="jt"><b>${esc(x.id)}</b><span class="pill ${cls}"><span class="dot"></span>${esc(st)}</span>
+          <span class="muted">${esc(x.stage||'')}</span><span style="margin-left:auto" class="muted">epoch ${esc(ep)} ${esc(loss)}</span></div>
+        <div class="jobbar" style="margin:6px 0 4px"><div class="jobfill" style="width:${Number(x.progress||0)}%"></div></div>
+        <div class="js">${esc(x.kernel_slug||'')} · 同步 ${x.synced_files||0} 个文件 / ${fmtSize(x.synced_bytes||0)} · ${esc(x.created_at||'')}${x.error?(' · <span style="color:#ff9d97">'+esc(x.error)+'</span>'):''}</div>
+      </div>`;
+    }).join('');
+  }
+  if(DETAIL_ID) tickDetail();
+}
+function selectJob(id){ DETAIL_ID = id; tick(); tickDetail(); }
+
+async function tickDetail(){
+  if(!DETAIL_ID) return;
+  const d = await api('/api/train/job?id='+encodeURIComponent(DETAIL_ID)+'&t='+Date.now());
+  if(!d || !d.ok){ return; }
+  const j = d.job || {};
+  $('detailCard').style.display = 'block';
+  $('detailId').textContent = j.id || '';
+  $('dStatus').textContent = (j.status||'') + (j.sync_mode ? ' · '+j.sync_mode : '');
+  $('dEpoch').textContent = (j.epoch||0) + ' / ' + (j.total_epochs||0);
+  $('dLoss').textContent = (j.loss!=null ? Number(j.loss).toFixed(4) : '—') + ' / ' + (j.val_loss!=null ? Number(j.val_loss).toFixed(4) : '—');
+  $('dSync').textContent = (j.synced_files||0) + ' 个 / ' + fmtSize(j.synced_bytes||0);
+  $('dFill').style.width = Number(j.progress||0) + '%';
+  $('dMeta').innerHTML = [
+    `<span>阶段：<b>${esc(j.stage||'')}</b></span>`,
+    `<span>Kernel：<b>${esc(j.kernel_slug||'—')}</b>${j.kernel_url?(' · <a href="'+esc(j.kernel_url)+'" target="_blank" style="color:#9fc6ff">打开</a>'):''}</span>`,
+    `<span>数据集：<b>${esc(j.dataset_ref||'—')}</b></span>`,
+    `<span>云端更新：<b>${esc(j.cloud_updated_at||'—')}</b></span>`,
+    j.error ? `<span style="color:#ff9d97">错误：<b>${esc(j.error)}</b></span>` : '',
+  ].join('');
+  const files = d.files || [];
+  const imgs = files.filter(f=>f.is_image).slice(-24).reverse();
+  $('dThumbs').innerHTML = imgs.length ? imgs.map(f=>{
+    const u = '/api/train/file?id='+encodeURIComponent(DETAIL_ID)+'&path='+encodeURIComponent(f.rel)+'&t='+Date.now();
+    return `<a class="thumb" href="${u}" target="_blank" title="${esc(f.rel)}"><img loading="lazy" src="${u}" alt=""><div class="tn">${esc(f.rel.split('/').slice(-2).join('/'))}</div></a>`;
+  }).join('') : '<span class="muted">暂无图片（训练首个 epoch 后自动出现）</span>';
+  $('dFiles').innerHTML = files.length ? files.map(f=>{
+    const u = '/api/train/file?id='+encodeURIComponent(DETAIL_ID)+'&path='+encodeURIComponent(f.rel);
+    return `<div class="frow"><a href="${u}" target="_blank">${esc(f.rel)}</a><span>${fmtSize(f.size)}${f.is_pth?' · 权重':''}</span></div>`;
+  }).join('') : '<div class="frow"><span class="muted">暂无同步文件</span></div>';
+  const log = d.log || [];
+  $('dLog').textContent = log.length ? log.join('\n') : '（暂无日志）';
+  const pre = $('dLog'); pre.scrollTop = pre.scrollHeight;
+}
+
+async function tick(){
+  const d = await api('/api/train/status?t='+Date.now());
+  if(d && d.ok) renderStatus(d);
+}
+
+(async function init(){
+  await tick();
+  setInterval(tick, 3000);
+})();
+</script>
+</body>
+</html>

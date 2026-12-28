@@ -309,7 +309,7 @@ if __name__ == "__main__":
     #         print(f"单张图像预测失败：{str(e)}")
 
     # 2. 批量图像预测（已启用）
-    batch_image_dir = r"D:\code\python\板栗拍照\photos_28_32"  # 修复路径转义问题
-    save_mask_dir = "output_masks"  # 结果保存目录
+    batch_image_dir = r"test"  # 修复路径转义问题
+    save_mask_dir = "test"  # 结果保存目录
     if os.path.exists(batch_image_dir):
         predictor.batch_predict(batch_image_dir, save_mask_dir)

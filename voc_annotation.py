@@ -42,7 +42,7 @@ if __name__ == "__main__":
     print("traub suze",tr)
     ftrainval   = open(os.path.join(saveBasePath,'trainval.txt'), 'w')  
     ftest       = open(os.path.join(saveBasePath,'test.txt'), 'w')  
-    ftrain      = open(os.path.join(saveBasePath,'train.txt'), 'w')  
+    ftrain      = open(os.path.join(saveBasePath, 'banli/VOC2007/ImageSets/Segmentation/train.txt'), 'w')
     fval        = open(os.path.join(saveBasePath,'val.txt'), 'w')  
     
     for i in list:  

@@ -138,3 +138,26 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# ================= 项目自定义忽略规则 =================
+# 大型数据集（本地保留，不入 Git）
+VOCdevkit_1-2仁/
+1-2仁/
+banli/
+target_voc/
+
+# 运行产物 / 模型权重 / 临时测试输出
+output_masks/
+.test/
+*.pth
+*.pt
+
+# kaggle-studio 运行时状态（任务台账、上传缓存、tar 包、输出目录）
+kaggle-studio/state/
+kaggle-studio/outputs/
+
+# IDE 与本地工具缓存
+.idea/
+.vscode/
+.box-agent/
+.box-agent-scratch/

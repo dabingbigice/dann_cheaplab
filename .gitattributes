@@ -1,0 +1,10 @@
+# 二进制文件不做行尾/文本转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.docx binary
+*.xlsx binary
+*.pth binary
+*.pt binary
+*.tar binary
