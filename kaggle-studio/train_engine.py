@@ -395,10 +395,10 @@ def push_kernel(code, slug, title="DANN CheapLab Train", dataset_sources=None, m
         "enableGpu": bool(gpu),
         "enableInternet": bool(internet),
         "machineShape": machine or "NvidiaTeslaT4",
-        "datasetSources": list(dataset_sources or []),
-        "competitionSources": [],
-        "kernelSources": [],
-        "modelSources": [],
+        "datasetDataSources": list(dataset_sources or []),
+        "competitionDataSources": [],
+        "kernelDataSources": [],
+        "modelDataSources": [],
     }
     status, data = _api("POST", "/kernels/push", body, timeout=timeout)
     msg = str((data or {}).get("error") or (data or {}).get("message") or "").lower() if isinstance(data, dict) else ""
