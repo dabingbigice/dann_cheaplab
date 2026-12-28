@@ -607,7 +607,7 @@ def close_all_sessions_for(acc, notebook_url=""):
             title = (page.title() or "").lower()
             if "/account/login" in page.url:
                 return {"ok": False, "closed_all": False, "code": "not_logged_in", "detail": "账号登录态失效，无法确认会话已关闭", "stopped": [], "remaining": []}
-            if "notebook" not in title:
+            if "/code/" not in page.url:
                 return {"ok": False, "closed_all": False, "code": "notebook_unavailable",
                         "detail": "无法打开 notebook 页确认会话状态（标题：%s）" % (page.title() or "")[:60], "stopped": [], "remaining": []}
             res = _stop_all_active_on_page(page)

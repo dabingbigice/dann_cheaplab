@@ -110,6 +110,8 @@ def post(handler, path, raw):
             handler._json(TB.sync_now(str(p.get("id") or "")))
         elif path == "/api/train/cancel":
             handler._json(TB.cancel(str(p.get("id") or "")))
+        elif path == "/api/train/stop-cloud":
+            handler._json(TB.stop_cloud(str(p.get("id") or "")))
         elif path == "/api/train/dataset/prepare":
             handler._json(TB.prepare_dataset_async(force=bool(p.get("force"))))
         elif path == "/api/train/jupyter":

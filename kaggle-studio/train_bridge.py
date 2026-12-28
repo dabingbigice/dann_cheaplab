@@ -57,6 +57,10 @@ DEFAULTS = {
     "poll_sec": 20,
     "job_timeout_sec": 43200,
     "max_file_mb": 256,
+    # 数据源：upload=打包上传本地数据 | kaggle_datasets=挂载 Kaggle 上已有的公开数据集
+    "data_source": "upload",
+    "source_dataset": "labkust/1-2wk-4055-dann",
+    "target_dataset": "lab273273/nuts-banli",
 }
 
 _LOCK = threading.RLock()
@@ -132,6 +136,17 @@ def set_config(payload):
     for k, lo, hi in (("lr", 1e-8, 1.0), ("lambda_domain", 0.0, 10.0)):
         if k in p and p[k] not in (None, ""):
             cfg[k] = _num(p[k], float, lo, hi, k)
+    if "data_source" in p and p["data_source"] not in (None, ""):
+        s = str(p["data_source"]).strip().lower()
+        if s not in ("upload", "kaggle_datasets"):
+            raise ValueError("data_source 只能是 upload 或 kaggle_datasets")
+        cfg["data_source"] = s
+    for k in ("source_dataset", "target_dataset"):
+        if k in p and p[k] not in (None, ""):
+            s = str(p[k]).strip().strip("/")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*", s):
+                raise ValueError("%s 需为 owner/slug 形式：%r" % (k, p[k]))
+            cfg[k] = s
     _jsave(CFG_PATH, cfg)
     return cfg
 
@@ -595,7 +610,8 @@ def submit(payload):
     cfg = config()
     # 允许本次提交覆盖部分训练参数
     for k in ("epochs", "batch_size", "save_period", "eval_period", "num_workers", "visual_num",
-              "lr", "lambda_domain", "machine_shape", "title", "dataset_slug", "kernel_slug"):
+              "lr", "lambda_domain", "machine_shape", "title", "dataset_slug", "kernel_slug",
+              "data_source", "source_dataset", "target_dataset"):
         if k in p and p[k] not in (None, ""):
             cfg = set_config({k: p[k]})
     jid = "tr_" + time.strftime("%Y%m%d-%H%M%S")
@@ -628,7 +644,8 @@ def submit(payload):
             "local_dir": os.path.join(LOCAL_LOGS_ROOT, jid),
             "config": {k: cfg[k] for k in ("epochs", "batch_size", "lr", "save_period", "eval_period",
                                             "num_workers", "visual_num", "lambda_domain", "machine_shape",
-                                            "title", "dataset_slug", "kernel_slug")},
+                                            "title", "dataset_slug", "kernel_slug",
+                                            "data_source", "source_dataset", "target_dataset")},
             "resume_job": str(p.get("resume_job") or ""),
             "resume_file": str(p.get("resume_file") or ""),
             "backend": "kaggle_api",
@@ -658,10 +675,19 @@ def _run_job(jid):
         ACC.reserve_job(lbl)
         reserved = True
         cfg = job.get("config") or config()
-        # 1) 数据集
-        _patch(jid, stage="准备训练数据集（打包/上传/去重）", progress=2)
-        ds = prepare_dataset(owner, cfg["dataset_slug"], jid)
-        _patch(jid, dataset_ref=ds["ref"], stage="数据集就绪：%s" % ds["ref"], progress=5)
+        use_mount = str(cfg.get("data_source") or "upload") == "kaggle_datasets"
+        src_ds = cfg.get("source_dataset") or DEFAULTS["source_dataset"]
+        tgt_ds = cfg.get("target_dataset") or DEFAULTS["target_dataset"]
+        # 1) 数据集：上传本地数据 或 直接挂载 Kaggle 已有数据集
+        if use_mount:
+            dataset_sources = [src_ds, tgt_ds]
+            ds_ref = "%s + %s" % (src_ds, tgt_ds)
+            _patch(jid, dataset_ref=ds_ref, stage="挂载已有 Kaggle 数据集：%s" % ds_ref, progress=5)
+        else:
+            _patch(jid, stage="准备训练数据集（打包/上传/去重）", progress=2)
+            ds = prepare_dataset(owner, cfg["dataset_slug"], jid)
+            dataset_sources = [ds["ref"]]
+            _patch(jid, dataset_ref=ds["ref"], stage="数据集就绪：%s" % ds["ref"], progress=5)
         if jid in _CANCELLED:
             _patch(jid, status="cancelled", stage="已取消", finished_at=_now())
             return
@@ -674,6 +700,9 @@ def _run_job(jid):
             "data_tar_name": os.path.basename(TAR_PATH),
             "source_dir": DATA_DIRS[0],
             "target_dir": DATA_DIRS[1],
+            "use_kaggle_datasets": use_mount,
+            "source_mount_dir": ("/kaggle/input/" + src_ds.split("/")[-1]) if use_mount else "",
+            "target_mount_dir": ("/kaggle/input/" + tgt_ds.split("/")[-1]) if use_mount else "",
             "epochs": int(cfg["epochs"]),
             "batch_size": int(cfg["batch_size"]),
             "lr": float(cfg["lr"]),
@@ -689,7 +718,7 @@ def _run_job(jid):
         slug = "%s/%s" % (owner, cfg["kernel_slug"])
         _patch(jid, stage="推送训练 Notebook 到 Kaggle（%s）" % slug, progress=8)
         res = TE.push_kernel(code, slug, title=cfg.get("title") or DEFAULTS["title"],
-                             dataset_sources=[ds["ref"]], machine=cfg.get("machine_shape") or "NvidiaTeslaT4",
+                             dataset_sources=dataset_sources, machine=cfg.get("machine_shape") or "NvidiaTeslaT4",
                              gpu=True, internet=True)
         _patch(jid, kernel_slug=res.get("ref") or slug, kernel_url=res.get("url") or "",
                status="running", stage="云端排队/启动中", progress=10)
@@ -769,6 +798,28 @@ def _poll_loop(jid):
             if (job.get("stage") or "").startswith("云端排队"):
                 _patch(jid, stage="云端训练中")
         time.sleep(poll)
+
+
+def stop_cloud(jid=""):
+    """用本机 Edge 登录态（Kaggle 网页）停掉该账号云端 notebook 的排队/运行会话。
+    Kaggle 公开 REST API 没有停止接口（内部 RPC 对 API Token 返回 403），因此走网页自动化；
+    确认 closed_all=True 后把任务标记为 cancelled。"""
+    job = get_job(jid) if jid else None
+    cfg = (job or {}).get("config") or config()
+    acc = ACC.active_account() or {}
+    slug = (job or {}).get("kernel_slug") or ("%s/%s" % (acc.get("username") or "",
+                                                         cfg.get("kernel_slug") or DEFAULTS["kernel_slug"]))
+    slug = slug.lstrip("/")
+    url = "https://www.kaggle.com/code/" + slug
+    import kaggle_session_oneclick as KO  # noqa: PLC0415
+    res = KO.close_all_sessions_for(acc, url)
+    if job and res.get("ok") and res.get("closed_all"):
+        job = _patch(jid, status="cancelled", stage="已停止云端会话", finished_at=_now(),
+                     cloud_stop={"code": res.get("code"), "stopped": res.get("stopped") or [], "at": _now()}) or job
+    return {"ok": bool(res.get("ok")), "closed_all": bool(res.get("closed_all")),
+            "code": res.get("code"), "detail": res.get("detail", ""),
+            "stopped": res.get("stopped") or [], "remaining": res.get("remaining") or [],
+            "kernel_url": url, "job": job}
 
 
 def sync_now(jid):

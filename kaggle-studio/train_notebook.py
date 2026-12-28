@@ -39,6 +39,9 @@ DEFAULT_CFG = {
     "lambda_domain": 0.5,
     "resume_b64": "",
     "code_b64": "",
+    "use_kaggle_datasets": False,
+    "source_mount_dir": "",
+    "target_mount_dir": "",
 }
 
 
@@ -70,7 +73,7 @@ def build_code_bundle(project_root=None):
 
 
 _TEMPLATE = r'''# ===== DANN CheapLab 云端训练（kaggle-studio 训练控制台生成，job=__JOB_ID__）=====
-import base64, importlib.util, io, json, os, re, subprocess, sys, tarfile, time, zipfile
+import base64, glob, importlib.util, io, json, os, re, shutil, subprocess, sys, tarfile, time, zipfile
 
 CFG = json.loads(__CFG_LITERAL__)
 WORK = "/kaggle/working"
@@ -105,30 +108,52 @@ with zipfile.ZipFile(io.BytesIO(base64.b64decode(CFG["code_b64"]))) as z:
     z.extractall(PROJ)
 print("[bootstrap] 项目代码已解包:", sorted(os.listdir(PROJ)), flush=True)
 
-# ---------- 2) 解压数据集 tar ----------
-DS_ROOT = "/kaggle/input/" + CFG["dataset_slug"]
+# ---------- 2) 准备数据集（挂载已有 Kaggle 数据集 或 合并/解压上传的 tar）----------
 DATA_DIR = os.path.join(WORK, "data")
-src_dir = os.path.join(DATA_DIR, CFG["source_dir"])
-tgt_dir = os.path.join(DATA_DIR, CFG["target_dir"])
-if not (os.path.isdir(src_dir) and os.path.isdir(tgt_dir)):
-    _write_progress(stage="extract_data", status="running", epoch=0, total_epochs=CFG["epochs"])
-    tar_path = os.path.join(DS_ROOT, CFG["data_tar_name"])
-    if not os.path.exists(tar_path):
-        for dp, _dns, fns in os.walk(DS_ROOT):
-            if CFG["data_tar_name"] in fns:
-                tar_path = os.path.join(dp, CFG["data_tar_name"])
-                break
-    if not os.path.exists(tar_path):
-        raise FileNotFoundError("找不到数据集压缩包 %s（挂载目录 %s，/kaggle/input 内容: %s）" % (
-            CFG["data_tar_name"], DS_ROOT,
-            os.listdir("/kaggle/input") if os.path.isdir("/kaggle/input") else []))
-    os.makedirs(DATA_DIR, exist_ok=True)
-    print("[bootstrap] 解压数据集:", tar_path, "->", DATA_DIR, flush=True)
-    with tarfile.open(tar_path, "r:*") as tf:
-        tf.extractall(DATA_DIR)
+if CFG.get("use_kaggle_datasets"):
+    src_dir = CFG["source_mount_dir"]
+    tgt_dir = CFG["target_mount_dir"]
+    print("[bootstrap] 使用已挂载 Kaggle 数据集: 源域=%s | 目标域=%s" % (src_dir, tgt_dir), flush=True)
+else:
+    DS_ROOT = "/kaggle/input/" + CFG["dataset_slug"]
+    src_dir = os.path.join(DATA_DIR, CFG["source_dir"])
+    tgt_dir = os.path.join(DATA_DIR, CFG["target_dir"])
+    if not (os.path.isdir(src_dir) and os.path.isdir(tgt_dir)):
+        _write_progress(stage="extract_data", status="running", epoch=0, total_epochs=CFG["epochs"])
+        tar_path = os.path.join(DS_ROOT, CFG["data_tar_name"])
+        parts = sorted(glob.glob(os.path.join(DS_ROOT, CFG["data_tar_name"] + ".part*")))
+        if parts:
+            merged = os.path.join(WORK, CFG["data_tar_name"])
+            total = sum(os.path.getsize(p) for p in parts)
+            if not (os.path.exists(merged) and os.path.getsize(merged) == total):
+                print("[bootstrap] 合并数据集分片 %d 个 -> %s (%.2f GB)" % (len(parts), merged, total / 1e9), flush=True)
+                with open(merged, "wb") as out:
+                    for p in parts:
+                        with open(p, "rb") as f:
+                            shutil.copyfileobj(f, out, 16 * 1024 * 1024)
+            tar_path = merged
+        elif not os.path.exists(tar_path):
+            for dp, _dns, fns in os.walk(DS_ROOT):
+                if CFG["data_tar_name"] in fns:
+                    tar_path = os.path.join(dp, CFG["data_tar_name"])
+                    break
+        if not os.path.exists(tar_path):
+            raise FileNotFoundError("找不到数据集压缩包 %s（挂载目录 %s，/kaggle/input 内容: %s）" % (
+                CFG["data_tar_name"], DS_ROOT,
+                os.listdir("/kaggle/input") if os.path.isdir("/kaggle/input") else []))
+        os.makedirs(DATA_DIR, exist_ok=True)
+        print("[bootstrap] 解压数据集:", tar_path, "->", DATA_DIR, flush=True)
+        with tarfile.open(tar_path, "r:*") as tf:
+            tf.extractall(DATA_DIR)
+        try:
+            if parts and os.path.exists(tar_path):
+                os.remove(tar_path)  # 合并包用完即删，释放 /kaggle/working 空间
+        except OSError:
+            pass
 print("[bootstrap] 源域:", src_dir, "| 目标域:", tgt_dir, flush=True)
 if not (os.path.isdir(src_dir) and os.path.isdir(tgt_dir)):
-    raise FileNotFoundError("数据集解压后目录不完整: %s / %s" % (src_dir, tgt_dir))
+    raise FileNotFoundError("数据集目录不完整: %s / %s（/kaggle/input 内容: %s）" % (
+        src_dir, tgt_dir, os.listdir("/kaggle/input") if os.path.isdir("/kaggle/input") else []))
 
 # ---------- 3) 依赖检查 ----------
 for mod, pkg in (("pywt", "PyWavelets"), ("einops", "einops"), ("tensorboard", "tensorboard")):

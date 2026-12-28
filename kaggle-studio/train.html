@@ -115,6 +115,14 @@
       </label>
       <label class="fld"><span class="lb">数据集 slug</span><input type="text" id="c_dataset_slug"></label>
       <label class="fld"><span class="lb">训练 Kernel 名</span><input type="text" id="c_kernel_slug"></label>
+      <label class="fld"><span class="lb">数据来源</span>
+        <select id="c_data_source" onchange="syncDataSource()">
+          <option value="upload">上传本地数据（打包 tar → Kaggle 数据集）</option>
+          <option value="kaggle_datasets">挂载已有 Kaggle 数据集（免上传）</option>
+        </select>
+      </label>
+      <label class="fld"><span class="lb">源域数据集 ref（owner/slug）</span><input type="text" id="c_source_dataset" placeholder="labkust/1-2wk-4055-dann"></label>
+      <label class="fld"><span class="lb">目标域数据集 ref（owner/slug）</span><input type="text" id="c_target_dataset" placeholder="lab273273/nuts-banli"></label>
       <label class="fld"><span class="lb">断点续训权重（可选）</span><select id="resumeSel"></select></label>
     </div>
     <div class="actions">
@@ -159,6 +167,7 @@
     <h2>📈 当前任务详情 <span class="spacer"></span><span class="muted" id="detailId"></span>
       <button class="btn sm" onclick="syncNow()">🔄 立即同步</button>
       <button class="btn sm danger" onclick="cancelJob()">⏹ 取消</button>
+      <button class="btn sm danger" onclick="stopCloud()" title="用 Kaggle 网页登录态停掉该账号排队/运行中的云端会话">☁ 停止云端会话</button>
       <button class="btn sm" onclick="openFolder(DETAIL_ID)">📂 打开目录</button>
     </h2>
     <div class="stat">
@@ -202,15 +211,24 @@ function openAccounts(){ if(window.KG_ACCOUNT_BAR && KG_ACCOUNT_BAR.openManager)
 function fillConfig(cfg){
   if(CFG_LOADED || !cfg) return;
   CFG_LOADED = true;
-  ['epochs','batch_size','lr','lambda_domain','save_period','eval_period','visual_num','num_workers','dataset_slug','kernel_slug','machine_shape'].forEach(k=>{
+  ['epochs','batch_size','lr','lambda_domain','save_period','eval_period','visual_num','num_workers','dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset'].forEach(k=>{
     const el = $('c_'+k); if(el && cfg[k] !== undefined) el.value = cfg[k];
   });
+  syncDataSource();
+}
+function syncDataSource(){
+  const mount = $('c_data_source').value === 'kaggle_datasets';
+  ['source_dataset','target_dataset'].forEach(k=>{ const el=$('c_'+k); if(el) el.disabled = !mount; });
+  const hint = $('submitHint');
+  if(hint) hint.textContent = mount
+    ? '挂载模式：直接使用 Kaggle 上已有的源域/目标域数据集，免上传；提交后推送 Notebook → 实时拉回日志/权重/可视化'
+    : '上传模式：打包本地数据集 → 上传 Kaggle（2GB 走代理约 30~60 分钟）→ 推送 Notebook → 实时拉回日志/权重/可视化';
 }
 function readConfig(){
   const o = {};
   ['epochs','batch_size','save_period','eval_period','visual_num','num_workers'].forEach(k=>o[k]=parseInt($('c_'+k).value,10));
   ['lr','lambda_domain'].forEach(k=>o[k]=parseFloat($('c_'+k).value));
-  ['dataset_slug','kernel_slug','machine_shape'].forEach(k=>o[k]=$('c_'+k).value.trim());
+  ['dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset'].forEach(k=>o[k]=$('c_'+k).value.trim());
   return o;
 }
 async function saveConfig(){ const r = await post('/api/train/config', readConfig()); if(r.ok){ toast('配置已保存'); } else toast(r.err||'保存失败'); tick(); }
@@ -240,6 +258,14 @@ async function setJupyter(clear){
 }
 async function syncNow(){ if(!DETAIL_ID) return; const r = await post('/api/train/sync', {id:DETAIL_ID}); toast(r.ok?'已同步':'同步失败'); tickDetail(); tick(); }
 async function cancelJob(){ if(!DETAIL_ID) return; const r = await post('/api/train/cancel', {id:DETAIL_ID}); toast(r.ok?'已取消（云端 kernel 可能仍在运行）':(r.err||'失败')); tick(); tickDetail(); }
+async function stopCloud(){
+  if(!DETAIL_ID) return;
+  toast('正在打开 Kaggle 网页停云端会话，约需 1 分钟…');
+  const r = await post('/api/train/stop-cloud', {id:DETAIL_ID});
+  if(r.ok && r.closed_all) toast('云端会话已全部停止');
+  else toast('停止失败：'+(r.detail || r.code || r.err || '仍有会话未停'));
+  tick(); tickDetail();
+}
 async function openFolder(id){ const r = await post('/api/train/open', id?{id}:{}); toast(r.ok?('已打开 '+r.dir):(r.err||'打开失败')); }
 
 function pill(el, textEl, ok, text, cls){ el.className = 'pill ' + (ok ? (cls||'on') : (cls||'')); $(textEl).textContent = text; }

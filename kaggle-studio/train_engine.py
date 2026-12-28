@@ -10,6 +10,8 @@
 """
 import json
 import os
+import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -18,6 +20,9 @@ import urllib.request
 import video_engine as VE
 
 API_BASE = "https://www.kaggle.com/api/v1"
+UPLOAD_CHUNK = 2 * 1024 * 1024  # 2MB/片（256KB 整数倍；代理对 4MB 以上分片不稳定）
+UPLOAD_PARTS = 8                # 大 tar 切成 8 份并行上传
+UPLOAD_THREADS = 6              # 并行上传线程数
 
 
 def _api(method, path, body=None, timeout=120, retries=3):
@@ -98,52 +103,230 @@ def _blob_start(name, size, mtime, content_type=""):
     return str(data.get("token") or ""), str(data.get("createUrl") or "")
 
 
-def _put_file(create_url, path, size, progress_cb=None):
-    """把本地文件 PUT 到 blob 上传地址（GCS 断点上传会话，一次性整文件上传）。"""
-    last_err = None
-    for attempt in range(3):
-        reader = None
+def _upload_openers():
+    """上传通道：有代理时只用代理（直连 googleapis 不通，回退直连会卡满超时）。"""
+    ops = VE._opener_list()
+    if len(ops) > 1:
+        return ops[:1]
+    return ops
+
+
+def _open_upload(req, timeout=60):
+    last = None
+    for op in _upload_openers():
         try:
-            with open(path, "rb") as fp:
-                reader = _ProgressReader(fp, size, progress_cb)
-                req = urllib.request.Request(create_url, data=reader, method="PUT")
-                req.add_header("Content-Length", str(size))
-                req.add_header("Content-Type", "application/octet-stream")
-                for op in VE._opener_list():
-                    try:
-                        with op.open(req, timeout=1800) as r:
-                            r.read()
-                            if 200 <= r.status < 300:
-                                return True
-                            last_err = "HTTP %s" % r.status
-                            break
-                    except urllib.error.HTTPError as he:
-                        last_err = "HTTP %s" % he.code
-                        if he.code in (400, 401, 403, 404):
-                            raise RuntimeError("上传被拒绝：HTTP %d" % he.code) from he
-                        continue
-                    except Exception as exc:  # noqa: BLE001
-                        last_err = str(exc)[:160]
-                        continue
-        except RuntimeError:
+            return op.open(req, timeout=timeout)
+        except urllib.error.HTTPError:
             raise
         except Exception as exc:  # noqa: BLE001
-            last_err = str(exc)[:160]
-        if attempt < 2:
-            time.sleep(3 + attempt * 4)
-    raise RuntimeError("上传文件失败：%s" % (last_err or "未知错误"))
+            last = exc
+    raise last if last else RuntimeError("上传连接失败")
+
+
+def _upload_offset(create_url, size):
+    """查询 GCS 断点上传会话已接收字节数。返回 (code, offset)：200=已完成，308=未完成，404=会话过期。"""
+    last = None
+    for attempt in range(3):
+        req = urllib.request.Request(create_url, data=b"", method="PUT")
+        req.add_header("Content-Length", "0")
+        req.add_header("Content-Range", "bytes */%d" % size)
+        try:
+            for op in _upload_openers():
+                try:
+                    with op.open(req, timeout=30) as r:
+                        return 200, size
+                except urllib.error.HTTPError as he:
+                    if he.code == 308:
+                        rng = he.headers.get("Range") or ""
+                        m = re.search(r"bytes=0-(\d+)", rng)
+                        return 308, (int(m.group(1)) + 1 if m else 0)
+                    if he.code == 404:
+                        return 404, 0
+                    last = "HTTP %d" % he.code
+                except Exception as exc:  # noqa: BLE001
+                    last = exc
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+        time.sleep(1 + attempt)
+    raise RuntimeError("查询上传进度失败：%s" % str(last)[:160])
+
+
+def _put_file(create_url, path, size, progress_cb=None, chunk=None, stop_fn=None):
+    """分块断点上传（GCS resumable upload）：每片 2MB，失败后查询已收字节并续传。"""
+    chunk = int(chunk or UPLOAD_CHUNK)
+    try:
+        code, offset = _upload_offset(create_url, size)
+    except Exception:  # noqa: BLE001
+        code, offset = 308, 0
+    if code == 200:
+        if progress_cb:
+            progress_cb(size, size)
+        return True
+    if code == 404:
+        raise RuntimeError("上传会话已过期")
+    fails = 0
+    with open(path, "rb") as fp:
+        while offset < size:
+            if stop_fn and stop_fn():
+                raise RuntimeError("已取消")
+            n = min(chunk, size - offset)
+            fp.seek(offset)
+            data = fp.read(n)
+            req = urllib.request.Request(create_url, data=data, method="PUT")
+            req.add_header("Content-Length", str(len(data)))
+            req.add_header("Content-Type", "application/octet-stream")
+            req.add_header("Content-Range", "bytes %d-%d/%d" % (offset, offset + len(data) - 1, size))
+            try:
+                with _open_upload(req, timeout=60) as r:
+                    r.read()
+                    st = r.status
+                offset = size if st in (200, 201) else offset + len(data)
+                fails = 0
+            except urllib.error.HTTPError as he:
+                if he.code in (200, 201):
+                    offset = size
+                    fails = 0
+                elif he.code == 404:
+                    raise RuntimeError("上传会话已过期")
+                elif he.code in (401, 403):
+                    raise RuntimeError("上传被拒绝：HTTP %d" % he.code)
+                else:
+                    fails += 1
+                    if fails >= 10:
+                        raise RuntimeError("上传分片连续失败：HTTP %d" % he.code)
+                    time.sleep(min(12, 1 + fails))
+                    code, offset = _upload_offset(create_url, size)
+                    if code == 404:
+                        raise RuntimeError("上传会话已过期")
+                    if code == 200:
+                        offset = size
+            except Exception as exc:  # noqa: BLE001
+                fails += 1
+                if fails >= 10:
+                    raise RuntimeError("上传分片连续失败：%s" % str(exc)[:160])
+                time.sleep(min(12, 1 + fails))
+                try:
+                    code, offset = _upload_offset(create_url, size)
+                except Exception:  # noqa: BLE001
+                    code = 308
+                if code == 404:
+                    raise RuntimeError("上传会话已过期")
+                if code == 200:
+                    offset = size
+            if progress_cb:
+                try:
+                    progress_cb(min(offset, size), size)
+                except Exception:  # noqa: BLE001
+                    pass
+    return True
+
+
+def _upload_one_blob(name, path, size, mtime, progress_cb=None, stop_fn=None):
+    """单个文件（或分片）上传到独立 blob，失败自动重开新会话重试。"""
+    last_err = None
+    for attempt in range(3):
+        if stop_fn and stop_fn():
+            raise RuntimeError("已取消")
+        token, create_url = _blob_start(name, size, mtime, content_type="application/x-tar")
+        try:
+            _put_file(create_url, path, size, progress_cb=progress_cb, stop_fn=stop_fn)
+            return token
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            if attempt < 2:
+                time.sleep(2 + attempt * 3)
+    raise RuntimeError("上传文件失败：%s" % str(last_err)[:200])
+
+
+def _split_tar(tar_path, parts):
+    """把大 tar 切成 parts 份（.part00..），已存在且大小匹配的分片直接复用。"""
+    size = os.path.getsize(tar_path)
+    base = os.path.basename(tar_path)
+    out_dir = os.path.join(os.path.dirname(tar_path), "parts")
+    os.makedirs(out_dir, exist_ok=True)
+    align = 256 * 1024
+    part_size = max(align, ((size + parts - 1) // parts + align - 1) // align * align)
+    info = []
+    with open(tar_path, "rb") as src:
+        idx = 0
+        remaining = size
+        while remaining > 0:
+            n = min(part_size, remaining)
+            name = "%s.part%02d" % (base, idx)
+            p = os.path.join(out_dir, name)
+            if os.path.isfile(p) and os.path.getsize(p) == n:
+                src.seek(n, 1)
+            else:
+                with open(p, "wb") as dst:
+                    left = n
+                    while left > 0:
+                        buf = src.read(min(8 * 1024 * 1024, left))
+                        if not buf:
+                            raise RuntimeError("切分 tar 时读取提前结束")
+                        dst.write(buf)
+                        left -= len(buf)
+            info.append((name, p, n))
+            idx += 1
+            remaining -= n
+    return info
 
 
 def upload_dataset_file(owner, slug, tar_path, title, subtitle="", description="",
-                        version_notes="", progress_cb=None):
-    """上传一个 tar 作为数据集文件；已存在则创建新版本。返回 (ok, ref, version, error)。"""
+                        version_notes="", progress_cb=None, parts=None, threads=None, stop_fn=None):
+    """上传 tar 作为数据集文件（大文件切多份并行分片上传）；已存在则创建新版本。"""
     size = os.path.getsize(tar_path)
     mtime = os.path.getmtime(tar_path)
     name = os.path.basename(tar_path)
-    token, create_url = _blob_start(name, size, mtime, content_type="application/x-tar")
-    _put_file(create_url, tar_path, size, progress_cb=progress_cb)
+    parts = int(parts if parts is not None else UPLOAD_PARTS)
+    threads = int(threads if threads is not None else UPLOAD_THREADS)
+    if size <= 64 * 1024 * 1024 or parts <= 1:
+        tokens = [_upload_one_blob(name, tar_path, size, mtime, progress_cb=progress_cb, stop_fn=stop_fn)]
+    else:
+        chunks = _split_tar(tar_path, parts)
+        done = [0] * len(chunks)
+        lock = threading.Lock()
+
+        def _make_cb(i):
+            def cb(d, t):
+                with lock:
+                    done[i] = d
+                    if progress_cb:
+                        progress_cb(sum(done), size)
+            return cb
+
+        tokens = [None] * len(chunks)
+        errors = []
+
+        def _worker(i):
+            cname, cpath, csize = chunks[i]
+            try:
+                tokens[i] = _upload_one_blob(cname, cpath, csize, mtime, progress_cb=_make_cb(i), stop_fn=stop_fn)
+            except Exception as exc:  # noqa: BLE001
+                errors.append("%s: %s" % (cname, str(exc)[:120]))
+
+        pool = []
+        next_i = 0
+        while next_i < len(chunks):
+            if errors:
+                break
+            while len(pool) < max(1, threads) and next_i < len(chunks):
+                t = threading.Thread(target=_worker, args=(next_i,), daemon=True)
+                t.start()
+                pool.append(t)
+                next_i += 1
+            time.sleep(0.5)
+            for t in list(pool):
+                if not t.is_alive():
+                    t.join()
+                    pool.remove(t)
+        for t in pool:
+            t.join()
+        if errors:
+            raise RuntimeError("分片上传失败：%s" % "；".join(errors[:3])[:300])
+        if any(not x for x in tokens):
+            raise RuntimeError("分片上传未完成")
     exists, _ready, _st, _ver = dataset_ready_state(owner, slug)
-    files = [{"token": token, "description": ""}]
+    files = [{"token": t, "description": ""} for t in tokens]
     if exists:
         body = {
             "versionNotes": str(version_notes or "更新训练数据集")[:400],
