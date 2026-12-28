@@ -37,10 +37,10 @@
 
 | 维度 | 状态 |
 |---|---|
-| Git HEAD | `03dd91c 表型提取`（2025-11-22）。工作区**未提交**：staged 828 项（删除旧实验脚本/README/requirements，新增数据集）、unstaged 19 项（3 个脚本被改：`nets/deeplabv3_plus.py`、`predict_dann.py`、`json_to_dataset.py`；另有 `logs/*` 旧文件被删）、untracked 约 1.39 万个（各数据集、论文 docx、xlsx 等） |
+| Git HEAD | `6279cee 项目全面纳入 Git 管理`（2026-12-28）。工作区**干净**；大型数据集（`VOCdevkit_1-2仁/`、`banli/`、`1-2仁/`、`target_voc/`、`datasets/`）、运行产物（`output_masks/`、`.test/`、`logs/`、`*.pth`）、`kaggle-studio/state/`、`.idea/` 等已由 `.gitignore` 排除；本地领先 `origin/master` 1 个提交（推送需配置 GitHub 凭据） |
 | 最近修改时间 | 主训练脚本 `train_dann_vis_target_cheap_two_domain.py` 2026-01-17；`test.xlsx` / `.test/` 2026-06-25；其余多为 2025-11 |
 | 权重 | **无**（`find . -name "*.pth"` 为空；`logs/`、`model_data/` 均不存在） |
-| 运行环境 | 当前机器无 torch（`python -c "import torch"` 失败）；无 `requirements.txt`（已被 staged 删除，内容见 §5.1） |
+| 运行环境 | 当前机器无 torch（`python -c "import torch"` 失败）；无 `requirements.txt`（已删除，内容见 §5.1） |
 | 训练可用性 | 静态阅读通过；**未实跑**。已知会阻断运行的问题见 §6.1 / §6.2 |
 | 推理可用性 | 需先准备权重并改 `predict_dann.py` 的 `Config`，否则必然失败（`model_path` 指向不存在的文件） |
 | 表型脚本 | `椭圆拟合.py` 逻辑完整、已有成功产物（`板栗特征统计.xlsx` 1059 行、`test.xlsx` 1 行） |
@@ -356,6 +356,7 @@ python -c "import torch"    # 本机无 torch，需先装环境
 
 | 日期 | 变更 | 说明 |
 |---|---|---|
+| 2026-12-28 | （工程）全面纳入 Git 管理 | 提交 `6279cee`（99 项变更，新增约 5MB）：纳入 `kaggle-studio/`、`AGENTS.md`、论文稿/xlsx/测试样例等；更新 `.gitignore`（排除大型数据集、`output_masks/`、`.test/`、`*.pth`、`kaggle-studio/state/`、IDE/工具缓存）并新增 `.gitattributes`；同步清理旧实验脚本与 `logs/` 快照索引；工作区干净，未推送（本机无 GitHub 凭据） |
 | 2026-12-28 | （代码）`kaggle-studio/` 改造为 DANN 云端训练控制台 | 新增 `train_notebook.py`（生成云端训练 Notebook：打包源码、解压数据 tar、按配置改写训练脚本、写进度 JSON 与云端日志）、`train_engine.py`（Kaggle 数据集上传/Notebook 推送/产物列表）、`train_bridge.py`（任务调度 + Jupyter 直连实时拉取 logs/进度/权重/可视化到 `logs/cloud/<job_id>/` + kernel 结束后 output 接口补齐）、`train_routes.py` + `train.html`（`/train` 页面与 `/api/train/*`）；`studio_routes.py` / `server.py` 接入路由与启动续接；启动脚本改为打开 `/train` 且不再自动拉起 `drama_runner.py`；未改动 DANN 训练/推理算法代码与数据 |
 | 2026-12-28 | 新增 `kaggle-studio/`（独立隔离版） | 从 `D:\video-studio-shortdrama\kaggle-studio` 复制 53 个文件；启动脚本/默认端口改 8801，state/cred/skill/邮件配置改到 `%USERPROFILE%\.workbuddy\skills\dann-kaggle\`，kernel 名改 `dann-cheaplab-gen`，server 日志落 `kaggle-studio/state/server_<port>.log`；未改动 DANN 训练/推理代码与数据 |
 | 2026-12-28 | 新建 `AGENTS.md` | 首版交接文档：通读全部脚本/模型/数据/产物/论文稿，逐项核对数据规模与文件状态；未改动任何代码或数据 |
