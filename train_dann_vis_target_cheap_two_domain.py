@@ -389,8 +389,10 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
     total_domain_samples_aspp_target = 0
     total_seg_pixels = 0
 
-    # 动态调整GRL参数
-    p = float(epoch) / UnFreeze_Epoch
+    # 动态调整GRL参数（斜坡总 epoch 数默认=UnFreeze_Epoch；短训时用 alpha_ramp_epochs 放慢，
+    # 否则 alpha 过早变大，图像级对抗会把目标域特征压坏——实测 alpha 0→0.165→0.32→0.55 时板栗 mIoU 90→77→70→61）
+    _alpha_total = float(_cfgv('alpha_ramp_epochs', 0) or 0) or float(UnFreeze_Epoch)
+    p = float(epoch) / _alpha_total
     alpha = 2. / (1. + np.exp(-10 * p)) - 1
 
     # 设置alpha参数
@@ -1293,6 +1295,7 @@ if __name__ == "__main__":
     target_val_dir = ''           # 目标域带标注验证集目录（VOC 格式），空=不评估
     target_val_tta = True         # 目标域评估启用 多尺度 + 翻转 TTA
     bn_recal_steps = 50           # 每轮评估前用多少个源域训练 batch 重校准 BN running stats（0=关闭）
+    alpha_ramp_epochs = 300       # GRL alpha 斜坡的总 epoch 数（默认 300，短训不要压到 UnFreeze_Epoch）
 
     source_VOCdevkit_path = 'VOCdevkit_1-2仁'
     target_VOCdevkit_path = 'banli'
