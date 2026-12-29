@@ -248,17 +248,31 @@ def read_text(rel_path, timeout=60, base_url=None):
 
 def download_file(rel_path, local_path, timeout=180, base_url=None):
     ep = "/api/contents/" + _encode_rel(rel_path) + "?content=1&type=file&format=base64"
-    code, data = _req("GET", ep, timeout=timeout, base_url=base_url)
-    if code != 200 or not isinstance(data, dict):
-        raise RuntimeError("下载 %s 失败：HTTP %d" % (rel_path, code))
-    raw_b64 = data.get("content") or ""
-    raw = base64.b64decode(raw_b64)
+    base = (base_url or get_url()).rstrip("/")
+    url = base + ep
     os.makedirs(os.path.dirname(local_path), exist_ok=True)
     tmp = local_path + ".part"
-    with open(tmp, "wb") as f:
-        f.write(raw)
-    os.replace(tmp, local_path)
-    return len(raw)
+    # 只用 requests 流式下载：urllib 直连 kkb jupyter-proxy 域名实测仅 ~0.04MB/s（128MB 权重会卡 50 分钟），
+    # 而 requests 约 5MB/s；失败重试 3 次，不再回退 urllib。
+    last = None
+    for att in range(3):
+        try:
+            import requests  # noqa: PLC0415
+            r = requests.get(url, timeout=(20, max(30, int(timeout))), stream=True)
+            if r.status_code != 200:
+                raise RuntimeError("HTTP %d" % r.status_code)
+            buf = bytearray()
+            for chunk in r.iter_content(1024 * 256):
+                buf.extend(chunk)
+            raw = base64.b64decode(json.loads(bytes(buf).decode("utf-8")).get("content") or "")
+            with open(tmp, "wb") as f:
+                f.write(raw)
+            os.replace(tmp, local_path)
+            return len(raw)
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            time.sleep(2 + att * 3)
+    raise RuntimeError("下载 %s 失败：%s" % (rel_path, str(last)[:160]))
 
 
 def _ws_exec(base, kernel_id, code, timeout=60):
@@ -398,9 +412,11 @@ def start_background(remote_script, log_rel="pack_live.log", pid_rel="pack.pid",
         "script = os.path.join(cwd, %r)\n"
         "logp = os.path.join(cwd, %r)\n"
         "pidp = os.path.join(cwd, %r)\n"
+        "os.makedirs(os.path.dirname(logp) or '.', exist_ok=True)\n"
+        "os.makedirs(os.path.dirname(pidp) or '.', exist_ok=True)\n"
         "env = dict(os.environ)\n"
         "env['PYTHONUNBUFFERED'] = '1'\n"
-        "env['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'\n"
+        "env.pop('PYTORCH_CUDA_ALLOC_CONF', None)\n"
         "lf = open(logp, 'w', encoding='utf-8')\n"
         "p = subprocess.Popen([sys.executable, '-u', script] + %r, cwd=cwd, env=env, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)\n"
         "open(pidp, 'w').write(str(p.pid))\n"
@@ -412,7 +428,10 @@ def start_background(remote_script, log_rel="pack_live.log", pid_rel="pack.pid",
         if ln.startswith("STARTED_PID:"):
             pid = int(ln.split(":", 1)[1].strip() or "0")
     if not pid:
-        raise RuntimeError("启动后台任务失败：%s" % (res.get("error") or res.get("stderr") or res.get("stdout"))[:240])
+        err = res.get("error") or res.get("stderr") or res.get("stdout")
+        if isinstance(err, dict):
+            err = "%s: %s" % (err.get("ename") or "", err.get("evalue") or "")
+        raise RuntimeError("启动后台任务失败：%s" % str(err)[:240])
     return pid
 
 

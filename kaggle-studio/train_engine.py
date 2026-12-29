@@ -380,7 +380,7 @@ def wait_dataset_ready(owner, slug, timeout=1800, poll=15, on_tick=None, stop_fn
 # ------------------------------------------------------------------ Kernel
 
 def push_kernel(code, slug, title="DANN CheapLab Train", dataset_sources=None, machine=None,
-                gpu=True, internet=True, timeout=150):
+                gpu=True, internet=True, timeout=150, no_run=False):
     """把一段 Python 源码作为 notebook 推到 Kaggle 并触发运行（可挂载数据集）。"""
     if "/" not in slug:
         raise ValueError("kernel slug 需要 owner/name 格式：%r" % slug)
@@ -400,6 +400,9 @@ def push_kernel(code, slug, title="DANN CheapLab Train", dataset_sources=None, m
         "kernelDataSources": [],
         "modelDataSources": [],
     }
+    if no_run:
+        # Quick Save：只保存版本（写入 datasetDataSources / 设置），不触发后台运行
+        body["kernelExecutionType"] = "QUICK_SAVE"
     status, data = _api("POST", "/kernels/push", body, timeout=timeout)
     msg = str((data or {}).get("error") or (data or {}).get("message") or "").lower() if isinstance(data, dict) else ""
     if (status != 200 or (isinstance(data, dict) and data.get("hasError"))) and "already in use" in msg:

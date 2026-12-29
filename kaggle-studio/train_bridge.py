@@ -61,6 +61,8 @@ DEFAULTS = {
     "data_source": "upload",
     "source_dataset": "labkust/1-2wk-4055-dann",
     "target_dataset": "lab273273/nuts-banli",
+    # 运行方式：session=交互会话+Jupyter直连（运行中实时下载） | push=后台推送运行（结束后回传）
+    "run_mode": "session",
 }
 
 _LOCK = threading.RLock()
@@ -141,6 +143,11 @@ def set_config(payload):
         if s not in ("upload", "kaggle_datasets"):
             raise ValueError("data_source 只能是 upload 或 kaggle_datasets")
         cfg["data_source"] = s
+    if "run_mode" in p and p["run_mode"] not in (None, ""):
+        s = str(p["run_mode"]).strip().lower()
+        if s not in ("session", "push"):
+            raise ValueError("run_mode 只能是 session 或 push")
+        cfg["run_mode"] = s
     for k in ("source_dataset", "target_dataset"):
         if k in p and p[k] not in (None, ""):
             s = str(p[k]).strip().strip("/")
@@ -611,7 +618,7 @@ def submit(payload):
     # 允许本次提交覆盖部分训练参数
     for k in ("epochs", "batch_size", "save_period", "eval_period", "num_workers", "visual_num",
               "lr", "lambda_domain", "machine_shape", "title", "dataset_slug", "kernel_slug",
-              "data_source", "source_dataset", "target_dataset"):
+              "data_source", "source_dataset", "target_dataset", "run_mode"):
         if k in p and p[k] not in (None, ""):
             cfg = set_config({k: p[k]})
     jid = "tr_" + time.strftime("%Y%m%d-%H%M%S")
@@ -645,7 +652,8 @@ def submit(payload):
             "config": {k: cfg[k] for k in ("epochs", "batch_size", "lr", "save_period", "eval_period",
                                             "num_workers", "visual_num", "lambda_domain", "machine_shape",
                                             "title", "dataset_slug", "kernel_slug",
-                                            "data_source", "source_dataset", "target_dataset")},
+                                            "data_source", "source_dataset", "target_dataset", "run_mode")},
+            "run_mode": cfg.get("run_mode") or "session",
             "resume_job": str(p.get("resume_job") or ""),
             "resume_file": str(p.get("resume_file") or ""),
             "backend": "kaggle_api",
@@ -657,6 +665,101 @@ def submit(payload):
     _THREADS[jid] = t
     t.start()
     return {"ok": True, "job": job}
+
+
+def _start_session(account, slug, wait_sec=600):
+    """交互会话模式：打开 notebook 编辑页 → Run → Start session → 轮询 Kaggle Jupyter Server 面板拿到直连 URL → 校验 GPU → JE.set_url。"""
+    import kaggle_session_oneclick as KO  # noqa: PLC0415
+    from playwright.sync_api import sync_playwright  # noqa: PLC0415
+    aid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(account.get("id") or account.get("username") or "acct"))
+    profile = KO.PROFILE_ROOT / aid
+    nb_edit = "https://www.kaggle.com/code/" + str(slug).lstrip("/") + "/edit"  # 编辑器页才有 Run 菜单
+    jurl = ""
+    with sync_playwright() as pw:
+        ctx = pw.chromium.launch_persistent_context(
+            user_data_dir=str(profile), channel="msedge", headless=True,
+            args=KO.BROWSER_ARGS + ["--start-maximized"], viewport={"width": 1440, "height": 900},
+            locale="en-US", ignore_https_errors=True, permissions=["clipboard-read", "clipboard-write"])
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        try:
+            page.goto(nb_edit, wait_until="domcontentloaded", timeout=90000)
+            page.wait_for_timeout(9000)
+            if "/account/login" in page.url:
+                raise RuntimeError("Kaggle 登录态失效，请先在网页登录一次该账号")
+            # 1) 菜单里有 Start session 就点一次（没有说明会话已在跑/正在启动）
+            if KO._open_run_menu(page):
+                page.wait_for_timeout(800)
+                KO._click_menu_item(page, r"Start session")
+            page.wait_for_timeout(2000)
+            if KO._page_has_text(page, ["Accelerator Quota Exceeded", "exceeded the number of hours allowed to use GPU"]):
+                raise RuntimeError("该账号 GPU 周配额已用完")
+            # 2) 轮询：Run → Kaggle Jupyter Server → 读取 VSCode 兼容 URL（会话分配 GPU 需要时间）
+            t0 = time.time()
+            while time.time() - t0 < wait_sec:
+                if KO._open_run_menu(page):
+                    if KO._click_menu_item(page, r"Kaggle Jupyter Server"):
+                        page.wait_for_timeout(2500)
+                        u = KO._extract_vscode_url(page)
+                        if u:
+                            jurl = u
+                            break
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(500)
+                page.wait_for_timeout(7000)
+            if not jurl:
+                raise RuntimeError("等待 %ds 仍未读取到 Jupyter 直连 URL（会话可能仍在分配 GPU）" % int(wait_sec))
+            ginfo = KO._session_gpu_check(jurl)
+            if not ginfo.get("has_gpu"):
+                raise RuntimeError("交互会话不是 GPU 会话：%s" % (ginfo.get("detail") or ""))
+        finally:
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
+    JE.set_url(jurl)
+    try:
+        JE.probe()
+    except Exception:  # noqa: BLE001
+        pass
+    return jurl
+
+
+def _stop_session_quiet(account, slug):
+    """训练结束后尽力停掉该账号的交互会话（释放 GPU 额度），失败不影响任务结果。
+    判据是 Jupyter 直连是否离线：网页自动化报 closed_all 但直连仍在线时，
+    删除 kernel 让 Kaggle 回收会话，并轮询直连确认。"""
+    res = {"ok": False}
+    try:
+        import kaggle_session_oneclick as KO  # noqa: PLC0415
+        nb_url = "https://www.kaggle.com/code/" + str(slug).lstrip("/")
+        res = KO.close_all_sessions_for(account, nb_url) or res
+    except Exception:  # noqa: BLE001
+        pass
+
+    def _online():
+        try:
+            return bool(JE.status(timeout=8).get("online"))
+        except Exception:  # noqa: BLE001
+            return False
+
+    online = _online()
+    if online:
+        try:
+            _code, ks = JE._req("GET", "/api/kernels", timeout=12)
+            for k in (ks or []):
+                kid = k.get("id")
+                if kid:
+                    JE._req("DELETE", "/api/kernels/" + kid, timeout=15)
+        except Exception:  # noqa: BLE001
+            pass
+        for _ in range(24):
+            time.sleep(5)
+            online = _online()
+            if not online:
+                break
+    res = dict(res or {})
+    res["verified_offline"] = not online
+    return res
 
 
 def _run_job(jid):
@@ -714,15 +817,33 @@ def _run_job(jid):
             "resume_b64": resume_b64,
         }
         code = TN.build(nb_cfg)
-        # 3) 推送 kernel
+        # 3) 推送 kernel（session 模式用 Quick Save：只保存版本/挂载，不触发后台运行）
         slug = "%s/%s" % (owner, cfg["kernel_slug"])
+        run_mode = str(cfg.get("run_mode") or job.get("run_mode") or "session")
         _patch(jid, stage="推送训练 Notebook 到 Kaggle（%s）" % slug, progress=8)
-        res = TE.push_kernel(code, slug, title=cfg.get("title") or DEFAULTS["title"],
-                             dataset_sources=dataset_sources, machine=cfg.get("machine_shape") or "NvidiaTeslaT4",
-                             gpu=True, internet=True)
-        _patch(jid, kernel_slug=res.get("ref") or slug, kernel_url=res.get("url") or "",
-               status="running", stage="云端排队/启动中", progress=10)
-        _poll_loop(jid)
+        if run_mode == "session":
+            res = TE.push_kernel(code, slug, title=cfg.get("title") or DEFAULTS["title"],
+                                 dataset_sources=dataset_sources, machine=cfg.get("machine_shape") or "NvidiaTeslaT4",
+                                 gpu=True, internet=True, no_run=True)
+            ref = res.get("ref") or slug
+            _patch(jid, kernel_slug=ref, kernel_url=res.get("url") or "",
+                   stage="启动交互会话（GPU）", progress=9)
+            jurl = _start_session(account, ref)
+            _patch(jid, stage="上传训练脚本到会话并后台启动", progress=10,
+                   jupyter_url=JE.mask_url(jurl))
+            JE.upload_text("dann_cheaplab_run.py", code)
+            pid = JE.start_background("dann_cheaplab_run.py", log_rel="dann_cheaplab/run_boot.log",
+                                      pid_rel="dann_cheaplab/run.pid")
+            _patch(jid, status="running", stage="云端训练中（Jupyter 直连实时同步）", progress=10,
+                   session_pid=pid, sync_mode="jupyter")
+            _poll_loop(jid)
+        else:
+            res = TE.push_kernel(code, slug, title=cfg.get("title") or DEFAULTS["title"],
+                                 dataset_sources=dataset_sources, machine=cfg.get("machine_shape") or "NvidiaTeslaT4",
+                                 gpu=True, internet=True)
+            _patch(jid, kernel_slug=res.get("ref") or slug, kernel_url=res.get("url") or "",
+                   status="running", stage="云端排队/启动中", progress=10)
+            _poll_loop(jid)
     except Exception as exc:  # noqa: BLE001
         _patch(jid, status="error", stage="失败", error=str(exc)[:500], finished_at=_now())
     finally:
@@ -738,6 +859,8 @@ def _poll_loop(jid):
     poll = max(5, int(cfg.get("poll_sec") or 20))
     timeout = int(cfg.get("job_timeout_sec") or 43200)
     t0 = time.time()
+    offline_hits = 0
+    last_keepalive = time.time()
     while True:
         job = get_job(jid)
         if not job:
@@ -752,6 +875,57 @@ def _poll_loop(jid):
             job = _sync_once(jid) or job
         except Exception:  # noqa: BLE001
             pass
+        if str(job.get("run_mode") or "") == "session":
+            # ---- 交互会话 + Jupyter 直连：进度/文件由 _remote_jupyter_sync 实时拉取 ----
+            st = str(job.get("status") or "").lower()
+            if st in ("complete", "error"):
+                try:
+                    _sync_once(jid)  # 收尾再同步一次，确保最后的曲线/可视化/pth 落盘
+                    job = dict(get_job(jid) or job)
+                    _metrics_from_local(job, job.get("config") or cfg)
+                    with _LOCK:
+                        items = jobs()
+                        for i, j in enumerate(items):
+                            if j.get("id") == jid:
+                                items[i] = job
+                                break
+                        _save_jobs(items)
+                except Exception:  # noqa: BLE001
+                    pass
+                ok = st == "complete"
+                _patch(jid, status="complete" if ok else "error",
+                       stage="训练完成，产物已实时同步到本地" if ok else "云端训练失败",
+                       progress=100 if ok else (job.get("progress") or 10),
+                       finished_at=_now(), sync_mode="jupyter",
+                       error="" if ok else ("训练进程退出码 %s" % job.get("returncode")))
+                try:
+                    _stop_session_quiet(ACC.active_account() or {}, job.get("kernel_slug") or "")
+                except Exception:  # noqa: BLE001
+                    pass
+                return
+            try:
+                online = bool(JE.status(timeout=5).get("online"))
+            except Exception:  # noqa: BLE001
+                online = False
+            if online:
+                offline_hits = 0
+                # 保活：交互会话空闲会被 Kaggle 回收，定期在 kernel 里执行一句以重置活跃时间
+                if time.time() - last_keepalive >= 240:
+                    last_keepalive = time.time()
+                    try:
+                        JE.exec_code("print('keepalive')", timeout=20)
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                offline_hits += 1
+                if offline_hits >= 8:
+                    _patch(jid, status="error", stage="云端训练失败",
+                           error="Jupyter 直连失联（交互会话可能被 Kaggle 停止）", finished_at=_now())
+                    return
+            if "云端训练中" not in str(job.get("stage") or ""):
+                _patch(jid, stage="云端训练中（Jupyter 直连实时同步）")
+            time.sleep(poll)
+            continue
         slug = job.get("kernel_slug") or ""
         if not slug:
             _patch(jid, status="error", stage="失败", error="缺少 kernel_slug", finished_at=_now())
@@ -847,6 +1021,12 @@ def reconcile_and_resume():
         if not jid or jid in _THREADS and _THREADS[jid].is_alive():
             continue
         if job.get("status") not in ACTIVE_STATES:
+            # 已完成但收尾字段缺失（如进程在收尾补丁前退出）：补齐 stage/progress/finished_at
+            if job.get("status") in ("complete", "error") and not job.get("finished_at"):
+                ok = job.get("status") == "complete"
+                _patch(jid, stage="训练完成，产物已实时同步到本地" if ok else "云端训练失败",
+                       progress=100 if ok else job.get("progress"),
+                       finished_at=_now(), sync_mode=job.get("sync_mode") or "jupyter")
             continue
         if not job.get("kernel_slug"):
             _patch(jid, status="error", stage="服务重启中断", error="任务在推送前中断，请重新提交", finished_at=_now())

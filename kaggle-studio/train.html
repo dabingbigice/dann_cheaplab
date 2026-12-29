@@ -123,6 +123,12 @@
       </label>
       <label class="fld"><span class="lb">源域数据集 ref（owner/slug）</span><input type="text" id="c_source_dataset" placeholder="labkust/1-2wk-4055-dann"></label>
       <label class="fld"><span class="lb">目标域数据集 ref（owner/slug）</span><input type="text" id="c_target_dataset" placeholder="lab273273/nuts-banli"></label>
+      <label class="fld"><span class="lb">运行方式</span>
+        <select id="c_run_mode">
+          <option value="session">交互会话 + Jupyter 直连（运行中实时下载）</option>
+          <option value="push">后台推送（训练结束后一次性回传）</option>
+        </select>
+      </label>
       <label class="fld"><span class="lb">断点续训权重（可选）</span><select id="resumeSel"></select></label>
     </div>
     <div class="actions">
@@ -211,7 +217,7 @@ function openAccounts(){ if(window.KG_ACCOUNT_BAR && KG_ACCOUNT_BAR.openManager)
 function fillConfig(cfg){
   if(CFG_LOADED || !cfg) return;
   CFG_LOADED = true;
-  ['epochs','batch_size','lr','lambda_domain','save_period','eval_period','visual_num','num_workers','dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset'].forEach(k=>{
+  ['epochs','batch_size','lr','lambda_domain','save_period','eval_period','visual_num','num_workers','dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset','run_mode'].forEach(k=>{
     const el = $('c_'+k); if(el && cfg[k] !== undefined) el.value = cfg[k];
   });
   syncDataSource();
@@ -228,7 +234,7 @@ function readConfig(){
   const o = {};
   ['epochs','batch_size','save_period','eval_period','visual_num','num_workers'].forEach(k=>o[k]=parseInt($('c_'+k).value,10));
   ['lr','lambda_domain'].forEach(k=>o[k]=parseFloat($('c_'+k).value));
-  ['dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset'].forEach(k=>o[k]=$('c_'+k).value.trim());
+  ['dataset_slug','kernel_slug','machine_shape','data_source','source_dataset','target_dataset','run_mode'].forEach(k=>o[k]=$('c_'+k).value.trim());
   return o;
 }
 async function saveConfig(){ const r = await post('/api/train/config', readConfig()); if(r.ok){ toast('配置已保存'); } else toast(r.err||'保存失败'); tick(); }
