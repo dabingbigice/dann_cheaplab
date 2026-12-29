@@ -79,6 +79,7 @@ CFG = json.loads(__CFG_LITERAL__)
 WORK = "/kaggle/working"
 PROJ = os.path.join(WORK, "dann_cheaplab")
 LOGS = os.path.join(PROJ, "logs")
+os.makedirs(os.path.join(LOGS, "pth"), exist_ok=True)  # 训练脚本 torch.save 到 save_dir/pth，但自己不会建这个目录
 PROGRESS = os.path.join(WORK, "train_progress.json")
 os.makedirs(PROJ, exist_ok=True)
 T0 = time.time()
@@ -194,6 +195,15 @@ PATCHES = [
 ]
 for _pat, _rep, _label in PATCHES:
     src = _patch(src, _pat, _rep, _label)
+# 多卡(DataParallel)下，单张图/尾批推理会缺输入（replica 1 报 forward() missing 'x'）：
+# 验证与可视化的前向统一走未包装的 model（权重与 model_train 共享）。
+for _old, _new, _lbl in (
+    ("visualize_results(\n                    model_train,", "visualize_results(\n                    model,", "visualize->model"),
+    ("outputs = model_train(imgs, mode='val')", "outputs = model(imgs, mode='val')", "val_infer->model"),
+):
+    _cnt = src.count(_old)
+    src = src.replace(_old, _new)
+    print("[patch] %-24s %s (x%d)" % (_lbl, "ok" if _cnt else "WARN 未匹配", _cnt), flush=True)
 src = re.sub(r"(\n\s*)40,(\s*#\s*每个epoch可视化)", lambda m: m.group(1) + str(CFG["visual_num"]) + "," + m.group(2), src)
 open(os.path.join(PROJ, "train_cloud.py"), "w", encoding="utf-8").write(src)
 print("[patch] epochs=%d batch=%d lr=%s save_period=%d eval_period=%d visual=%d lambda=%s" % (

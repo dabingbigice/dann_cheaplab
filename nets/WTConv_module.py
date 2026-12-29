@@ -63,8 +63,9 @@ class WTConv2d(nn.Module):
         self.wt_filter = nn.Parameter(self.wt_filter, requires_grad=False)
         self.iwt_filter = nn.Parameter(self.iwt_filter, requires_grad=False)
 
-        self.wt_function = partial(wavelet_transform, filters=self.wt_filter)
-        self.iwt_function = partial(inverse_wavelet_transform, filters=self.iwt_filter)
+        # 注意：不能用 functools.partial 把 wt_filter 绑死——DataParallel 复制到其它 GPU 的副本
+        # 会重新生成 Parameter，而 partial 仍指向原卡的张量，导致 conv2d 设备不一致。
+        # 在 forward 里直接读 self.wt_filter / self.iwt_filter 才能拿到当前副本所在设备的张量。
 
         self.base_conv = nn.Conv2d(in_channels, in_channels, kernel_size, padding='same', stride=1, dilation=1,
                                    groups=in_channels, bias=bias)
@@ -100,7 +101,7 @@ class WTConv2d(nn.Module):
                 curr_pads = (0, curr_shape[3] % 2, 0, curr_shape[2] % 2)
                 curr_x_ll = F.pad(curr_x_ll, curr_pads)
 
-            curr_x = self.wt_function(curr_x_ll)
+            curr_x = wavelet_transform(curr_x_ll, self.wt_filter)
             curr_x_ll = curr_x[:, :, 0, :, :]
 
             shape_x = curr_x.shape
@@ -121,7 +122,7 @@ class WTConv2d(nn.Module):
             curr_x_ll = curr_x_ll + next_x_ll
 
             curr_x = torch.cat([curr_x_ll.unsqueeze(2), curr_x_h], dim=2)
-            next_x_ll = self.iwt_function(curr_x)
+            next_x_ll = inverse_wavelet_transform(curr_x, self.iwt_filter)
 
             next_x_ll = next_x_ll[:, :, :curr_shape[2], :curr_shape[3]]
 
