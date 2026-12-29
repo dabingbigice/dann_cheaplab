@@ -332,6 +332,25 @@ def _cfgv(name, default):
         return default
 
 
+def recalibrate_bn(model_train, gen_source, steps=50):
+    """评估前用源域训练 batch 重新累积 BN running stats（no_grad、不改权重）。
+    训练时目标域前向也会更新同一套 BN 统计，直接 eval 会失配（实测 eval 态像素准确率 0.60 vs train 态 0.99）。"""
+    model_train.train()
+    it = iter(gen_source)
+    done = 0
+    with torch.no_grad():
+        for _ in range(int(steps)):
+            try:
+                imgs = next(it)[0]
+            except StopIteration:
+                break
+            if torch.cuda.is_available():
+                imgs = imgs.cuda()
+            model_train(imgs, alpha=0.0, mode='val')
+            done += 1
+    return done
+
+
 # 修改后的训练函数（多分类器DANN版本）
 def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimizer, epoch,
                        epoch_step, epoch_step_val, gen_source, gen_target, gen_val, UnFreeze_Epoch, Cuda,
@@ -586,6 +605,17 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
     if local_rank == 0:
         pbar.close()
         print('Finish Train')
+
+    # ---- 评估前 BN 重校准：训练时目标域前向也会更新同一套 BN running stats，
+    #      直接 eval 会失配（实测 eval 态像素准确率 0.60 vs train 态 0.99）----
+    _bn_steps = int(_cfgv('bn_recal_steps', 50))
+    if _bn_steps > 0:
+        try:
+            _done = recalibrate_bn(model_train, gen_source, steps=_bn_steps)
+            if local_rank == 0:
+                print('BN recalibrated on %d source batches' % _done)
+        except Exception as exc:  # noqa: BLE001
+            print('BN recalibration failed:', exc)
 
     # 验证过程（保持不变）
     model_train.eval()
@@ -1261,6 +1291,7 @@ if __name__ == "__main__":
     pl_fg_weight = 3.0            # 前景伪标签像素权重（缓解背景像素主导）
     target_val_dir = ''           # 目标域带标注验证集目录（VOC 格式），空=不评估
     target_val_tta = True         # 目标域评估启用 多尺度 + 翻转 TTA
+    bn_recal_steps = 50           # 每轮评估前用多少个源域训练 batch 重校准 BN running stats（0=关闭）
 
     source_VOCdevkit_path = 'VOCdevkit_1-2仁'
     target_VOCdevkit_path = 'banli'

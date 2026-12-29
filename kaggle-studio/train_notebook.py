@@ -46,6 +46,7 @@ DEFAULT_CFG = {
     "pl_fg_weight": 3.0,
     "target_val_dir": "",      # 挂载的 banli-val25 数据集（/kaggle/input/banli-val25）
     "target_val_tta": True,
+    "bn_recal_steps": 50,      # 评估前 BN 重校准用的源域 batch 数（0=关闭）
     "resume_b64": "",
     "code_b64": "",
     "use_kaggle_datasets": False,
@@ -228,6 +229,7 @@ PATCHES = [
     (r"^(\s*)pl_fg_weight\s*=\s*[0-9.eE+-]+", "pl_fg_weight = %r" % float(CFG["pl_fg_weight"]), "pl_fg_weight"),
     (r"^(\s*)target_val_dir\s*=\s*'[^']*'", "target_val_dir = " + repr(tval_dir), "target_val_dir"),
     (r"^(\s*)target_val_tta\s*=\s*(True|False)", "target_val_tta = %r" % bool(CFG["target_val_tta"]), "target_val_tta"),
+    (r"^(\s*)bn_recal_steps\s*=\s*\d+", "bn_recal_steps = %d" % int(CFG["bn_recal_steps"]), "bn_recal_steps"),
 ]
 for _pat, _rep, _label in PATCHES:
     src = _patch(src, _pat, _rep, _label)
@@ -248,6 +250,7 @@ print("[patch] epochs=%d batch=%d lr=%s save_period=%d eval_period=%d visual=%d 
 print("[patch] target_pl=%s start=%s w=%s thr_fg=%s thr_bg=%s fg_w=%s | target_val=%s tta=%s" % (
     CFG["use_target_pl"], CFG["pl_start_epoch"], CFG["pl_weight"], CFG["pl_thresh_fg"], CFG["pl_thresh_bg"],
     CFG["pl_fg_weight"], tval_dir or "(未挂载)", CFG["target_val_tta"]), flush=True)
+print("[patch] bn_recal_steps=%d" % CFG["bn_recal_steps"], flush=True)
 
 # ---------- 6) 兼容垫片：functorch.einops -> einops.rearrange ----------
 RUNNER = r"""

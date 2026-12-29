@@ -73,6 +73,8 @@ DEFAULTS = {
     # 目标域带标注验证集（VOC 格式小数据集，用于量化板栗分割 mIoU）；空=不评估
     "target_val_dataset": "labkust/banli-val25",
     "target_val_tta": True,
+    # 评估前 BN 重校准（训练时目标域前向会污染 BN running stats，导致 eval 态失配）
+    "bn_recal_steps": 50,
 }
 
 _LOCK = threading.RLock()
@@ -172,6 +174,8 @@ def set_config(payload):
             cfg[k] = bool(v) if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on")
     if "pl_start_epoch" in p and p["pl_start_epoch"] not in (None, ""):
         cfg["pl_start_epoch"] = _num(p["pl_start_epoch"], int, 0, 100, "pl_start_epoch")
+    if "bn_recal_steps" in p and p["bn_recal_steps"] not in (None, ""):
+        cfg["bn_recal_steps"] = _num(p["bn_recal_steps"], int, 0, 500, "bn_recal_steps")
     for k, lo, hi in (("pl_weight", 0.0, 10.0), ("pl_thresh_bg", 0.5, 0.999),
                       ("pl_thresh_fg", 0.5, 0.999), ("pl_fg_weight", 0.1, 20.0)):
         if k in p and p[k] not in (None, ""):
@@ -642,7 +646,7 @@ def submit(payload):
               "lr", "lambda_domain", "machine_shape", "title", "dataset_slug", "kernel_slug",
               "data_source", "source_dataset", "target_dataset", "run_mode",
               "use_target_pl", "pl_start_epoch", "pl_weight", "pl_thresh_bg", "pl_thresh_fg",
-              "pl_fg_weight", "target_val_dataset", "target_val_tta"):
+              "pl_fg_weight", "target_val_dataset", "target_val_tta", "bn_recal_steps"):
         if k in p and p[k] not in (None, ""):
             cfg = set_config({k: p[k]})
     jid = "tr_" + time.strftime("%Y%m%d-%H%M%S")
@@ -678,7 +682,8 @@ def submit(payload):
                                             "title", "dataset_slug", "kernel_slug",
                                             "data_source", "source_dataset", "target_dataset", "run_mode",
                                             "use_target_pl", "pl_start_epoch", "pl_weight", "pl_thresh_bg",
-                                            "pl_thresh_fg", "pl_fg_weight", "target_val_dataset", "target_val_tta")},
+                                            "pl_thresh_fg", "pl_fg_weight", "target_val_dataset", "target_val_tta",
+                                            "bn_recal_steps")},
             "run_mode": cfg.get("run_mode") or "session",
             "resume_job": str(p.get("resume_job") or ""),
             "resume_file": str(p.get("resume_file") or ""),
@@ -849,6 +854,7 @@ def _run_job(jid):
             "pl_fg_weight": float(cfg.get("pl_fg_weight", DEFAULTS["pl_fg_weight"])),
             "target_val_dir": ("/kaggle/input/" + tval_ds.split("/")[-1]) if tval_ds else "",
             "target_val_tta": bool(cfg.get("target_val_tta", DEFAULTS["target_val_tta"])),
+            "bn_recal_steps": int(cfg.get("bn_recal_steps", DEFAULTS["bn_recal_steps"])),
             "resume_b64": resume_b64,
         }
         code = TN.build(nb_cfg)

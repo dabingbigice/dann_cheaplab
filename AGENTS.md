@@ -187,6 +187,7 @@
 | `pl_fg_weight` | `3.0` | 前景伪标签像素权重（板栗像素只占 ~14%，防止被背景主导） |
 | `target_val_dir` | `''` | 目标域带标注验证集（VOC 格式目录），空 = 不评估；云端挂载 `labkust/banli-val25` |
 | `target_val_tta` | `True` | 目标域评估启用多尺度(0.75/1.0/1.25) × 水平翻转 TTA |
+| `bn_recal_steps` | `50` | 每轮评估前用多少个源域训练 batch 重校准 BN running stats（0=关闭） |
 
 实现要点：
 - **伪标签**：复用目标域已有的前向输出 `seg_output_target`（不增加一次前向），`softmax → max` 得置信度与伪标签；按类别取阈值（前景阈值更低，鼓励召回板栗）；`valid = conf ≥ thr`；损失为仅在置信像素上的加权 CE（`pl_fg_weight` 加权前景），`pl_loss = Σ(ce·w)/Σw`，加到总损失 `loss += pl_weight·pl_loss`。
@@ -195,7 +196,9 @@
 - **数据集**：25 张带标注板栗图（`target_voc/VOC2007` 的 JPEGImages+SegmentationClass+train_labeled.txt）打成 `banli-val25` 上传为 Kaggle 数据集 `labkust/banli-val25`，提交时作为第 3 个 `datasetDataSources` 挂载（`target_val_dataset` 配置项）。
 - **Notebook/控制台**：`kaggle-studio/train_notebook.py` 新增 8 个 patch 与 `_resolve_mount` 顶层化；`train_bridge.py` 的 `DEFAULTS` / `set_config` / `submit` / `_run_job`（`nb_cfg` + `dataset_sources`）已打通。
 
-实测基线（`tr_20261229-181308`，labkust，30 epoch，batch 8，会话模式）：第 1 epoch 源域 Val Loss 0.172、源域 Class1 IoU 70.72%、**目标域 mIoU 81.42%（前景 IoU 68.53%）**。
+**踩坑：BN running stats 被目标域前向带偏**。训练时每个 step 源域、目标域各前向一次，两路都更新同一套 BN running stats；跑 `tr_20261229-181308`（30 epoch、batch 8）到第 4-5 epoch 时出现「train 态像素准确率 0.99 / eval 态 0.60」的失配（在会话里用同一份 ep005 权重实测：eval 0.6028 vs train 0.9931），验证 loss 飙到 0.95、目标域 mIoU 掉到 21.99%——是评估假象不是模型崩。修复：每轮训练结束后、验证前调用 `recalibrate_bn(model_train, gen_source, steps=bn_recal_steps)`（no_grad 跑源域训练 batch 刷新 BN 统计，不改权重）。该轮已取消（epoch 5 停止，会话已关闭）。
+
+实测基线（`tr_20261229-181308`，labkust，30 epoch，batch 8，会话模式）：第 1 epoch 源域 Val Loss 0.172、源域 Class1 IoU 70.72%、**目标域 mIoU 81.42%（前景 IoU 68.53%）**；第 2、3 epoch 目标域 mIoU 69.20% / 75.47%（此时 BN 尚未失配）。
 
 ### 4.3 数据管线
 
