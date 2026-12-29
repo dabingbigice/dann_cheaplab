@@ -945,8 +945,9 @@ class VisualizationTool:
         )
 
         # 添加批次维度并转换为tensor
-        image_data_np = np.array(image_data, np.float32) / 255.0
-        image_data_np = np.transpose(image_data_np, (2, 0, 1))
+        # 注意：训练/验证/评估都用 preprocess_input（ImageNet 均值方差标准化），
+        # 这里若用 /255.0 会因输入分布不一致导致可视化预测整体错位。
+        image_data_np = np.transpose(preprocess_input(np.array(image_data, np.float32)), (2, 0, 1))
         image_data = np.expand_dims(image_data_np, 0)
 
         with torch.no_grad():
