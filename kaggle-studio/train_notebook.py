@@ -112,8 +112,21 @@ print("[bootstrap] 项目代码已解包:", sorted(os.listdir(PROJ)), flush=True
 # ---------- 2) 准备数据集（挂载已有 Kaggle 数据集 或 合并/解压上传的 tar）----------
 DATA_DIR = os.path.join(WORK, "data")
 if CFG.get("use_kaggle_datasets"):
-    src_dir = CFG["source_mount_dir"]
-    tgt_dir = CFG["target_mount_dir"]
+    def _resolve_mount(hint):
+        # 兼容两种 Kaggle 挂载布局：/kaggle/input/<slug> 与 /kaggle/input/datasets/<owner>/<slug>
+        if os.path.isdir(os.path.join(hint, "VOC2007")):
+            return hint
+        slug = hint.rstrip("/").split("/")[-1]
+        base = "/kaggle/input"
+        for dp, dns, _fns in os.walk(base):
+            depth = dp[len(base):].count(os.sep)
+            if os.path.basename(dp) == slug and os.path.isdir(os.path.join(dp, "VOC2007")):
+                return dp
+            if depth >= 3:
+                dns[:] = []
+        return hint
+    src_dir = _resolve_mount(CFG["source_mount_dir"])
+    tgt_dir = _resolve_mount(CFG["target_mount_dir"])
     print("[bootstrap] 使用已挂载 Kaggle 数据集: 源域=%s | 目标域=%s" % (src_dir, tgt_dir), flush=True)
 else:
     DS_ROOT = "/kaggle/input/" + CFG["dataset_slug"]
