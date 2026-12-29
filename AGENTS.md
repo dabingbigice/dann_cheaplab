@@ -174,6 +174,29 @@
 - **推理侧加载**：`predict_dann.py` 的 `DeepLabDANN` 内部 `self.deeplab = DeepLab(...)`，`forward` 直接调用 `deeplab.backbone/aspp/shortcut_conv/cat_conv/cls_conv` 并返回分割结果（**不经过 `DeepLab.forward`，所以不受 §6.1 影响**）；加载时兼容「直接匹配 / 去 `deeplab.` 前缀 / 加 `deeplab.` 前缀」，`strict=False`。
 - **注意**：`predict_dann.py` 里 `domain_classifier_aspp = DomainClassifier(12)`（应为 128），但因推理不调用域分类器且 `strict=False`，仅会打印未加载键，不影响分割。
 
+### 4.2.1 目标域伪标签自训练 + 目标域评估（v2，2026-12-29）
+
+原版只在源域算分割损失，目标域仅参与域对抗；验证也只算源域 mIoU，**无法量化板栗（目标域）效果**。v2 在 `train_dann_vis_target_cheap_two_domain.py` 里新增：
+
+| 配置项（`__main__` 内，Notebook 可覆盖） | 默认 | 作用 |
+|---|---|---|
+| `use_target_pl` | `True` | 是否启用目标域伪标签自训练 |
+| `pl_start_epoch` | `2`（本轮云端设 3） | 从第几个 epoch（0 起）开始启用，之前是纯 DANN 基线 |
+| `pl_weight` | `1.0` | 伪标签损失权重 |
+| `pl_thresh_bg` / `pl_thresh_fg` | `0.95` / `0.80` | 背景 / 前景（板栗）类像素的置信度阈值 |
+| `pl_fg_weight` | `3.0` | 前景伪标签像素权重（板栗像素只占 ~14%，防止被背景主导） |
+| `target_val_dir` | `''` | 目标域带标注验证集（VOC 格式目录），空 = 不评估；云端挂载 `labkust/banli-val25` |
+| `target_val_tta` | `True` | 目标域评估启用多尺度(0.75/1.0/1.25) × 水平翻转 TTA |
+
+实现要点：
+- **伪标签**：复用目标域已有的前向输出 `seg_output_target`（不增加一次前向），`softmax → max` 得置信度与伪标签；按类别取阈值（前景阈值更低，鼓励召回板栗）；`valid = conf ≥ thr`；损失为仅在置信像素上的加权 CE（`pl_fg_weight` 加权前景），`pl_loss = Σ(ce·w)/Σw`，加到总损失 `loss += pl_weight·pl_loss`。
+- **退化批次过滤**：`valid_ratio < 0.05` 或 `fg_ratio < 0.002` 或 `fg_ratio > 0.85` 的 batch 不参与自训练，避免确认偏差把模型带成"全背景"。
+- **目标域评估**：`evaluate_target(model, target_val_dir, ...)` 读 `VOC2007/ImageSets/Segmentation/train_labeled.txt`（25 张板栗图），TTA 推理后按原图尺寸算每类 IoU，日志打印 `Target mIoU: xx | class IoU: bg, fg | fg IoU: xx`，并写 `loss_*/epoch_target_miou.txt`。
+- **数据集**：25 张带标注板栗图（`target_voc/VOC2007` 的 JPEGImages+SegmentationClass+train_labeled.txt）打成 `banli-val25` 上传为 Kaggle 数据集 `labkust/banli-val25`，提交时作为第 3 个 `datasetDataSources` 挂载（`target_val_dataset` 配置项）。
+- **Notebook/控制台**：`kaggle-studio/train_notebook.py` 新增 8 个 patch 与 `_resolve_mount` 顶层化；`train_bridge.py` 的 `DEFAULTS` / `set_config` / `submit` / `_run_job`（`nb_cfg` + `dataset_sources`）已打通。
+
+实测基线（`tr_20261229-181308`，labkust，30 epoch，batch 8，会话模式）：第 1 epoch 源域 Val Loss 0.172、源域 Class1 IoU 70.72%、**目标域 mIoU 81.42%（前景 IoU 68.53%）**。
+
 ### 4.3 数据管线
 
 - 数据集格式：VOC（`JPEGImages/*.jpg` + `SegmentationClass/*.png` + `ImageSets/Segmentation/*.txt`，txt 每行一个不带后缀的文件名）。

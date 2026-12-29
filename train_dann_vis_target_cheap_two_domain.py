@@ -22,7 +22,7 @@ from nets.deeplabv3_training import (get_lr_scheduler, set_optimizer_lr,
 from utils.callbacks import EvalCallback, LossHistory
 from utils.dataloader import DeeplabDataset, deeplab_dataset_collate
 from utils.utils import (download_weights, seed_everything, show_config,
-                         worker_init_fn)
+                         worker_init_fn, resize_image, preprocess_input, cvtColor)
 
 # 可视化目标域分割结果
 
@@ -323,6 +323,15 @@ class DeepLabDANN(torch.nn.Module):
         self.alpha = alpha
 
 
+def _cfgv(name, default):
+    """读取训练配置项（配置项定义在 __main__ 块里，作为模块全局变量存在）。"""
+    try:
+        v = globals().get(name, default)
+        return default if v is None else v
+    except Exception:  # noqa: BLE001
+        return default
+
+
 # 修改后的训练函数（多分类器DANN版本）
 def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimizer, epoch,
                        epoch_step, epoch_step_val, gen_source, gen_target, gen_val, UnFreeze_Epoch, Cuda,
@@ -334,6 +343,8 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
     total_domain_loss_backbone = 0
     total_domain_loss_aspp = 0
     total_domain_loss = 0
+    total_pl_loss = 0
+    pl_batches = 0
     val_loss = 0
 
     # 域分类准确率累加器 - 修正：正确初始化
@@ -416,8 +427,13 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
             result = model_train(imgs_source, alpha=alpha, mode='train')
             seg_output_source, domain_output_backbone_source, domain_output_aspp_source = result
 
-            _, domain_output_backbone_target, domain_output_aspp_target = model_train(
-                imgs_target, alpha=alpha, mode='train')
+            seg_output_target = None
+            if _cfgv('use_target_pl', False) and epoch >= _cfgv('pl_start_epoch', 0):
+                seg_output_target, domain_output_backbone_target, domain_output_aspp_target = model_train(
+                    imgs_target, alpha=alpha, mode='train')
+            else:
+                _, domain_output_backbone_target, domain_output_aspp_target = model_train(
+                    imgs_target, alpha=alpha, mode='train')
 
             # 计算损失
             seg_loss = compute_segmentation_loss(seg_output_source, pngs_source, weights=cls_weights,
@@ -438,6 +454,28 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
 
             domain_loss = (domain_loss_backbone + domain_loss_aspp) / 2
             loss = seg_loss + lambda_domain * domain_loss
+
+            # ---- 目标域伪标签自训练 ----
+            # 目标域无标注：把当前模型在目标域上高置信的像素当伪标签（类别阈值 + 前景加权），
+            # 置信像素过少 / 前景占比退化的批次直接跳过，避免确认偏差把模型带成“全背景”。
+            pl_loss = None
+            if seg_output_target is not None:
+                with torch.no_grad():
+                    prob_t = torch.softmax(seg_output_target.detach().float(), dim=1)
+                    conf_t, pred_t = prob_t.max(dim=1)
+                thr_t = torch.where(pred_t == 1,
+                                    torch.full_like(conf_t, float(_cfgv('pl_thresh_fg', 0.80))),
+                                    torch.full_like(conf_t, float(_cfgv('pl_thresh_bg', 0.95))))
+                valid_t = conf_t >= thr_t
+                valid_ratio = float(valid_t.float().mean().item())
+                fg_ratio = float((pred_t == 1).float().mean().item())
+                if valid_ratio >= 0.05 and 0.002 <= fg_ratio <= 0.85:
+                    w_t = valid_t.float() * torch.where(pred_t == 1,
+                                                        torch.full_like(conf_t, float(_cfgv('pl_fg_weight', 3.0))),
+                                                        torch.ones_like(conf_t))
+                    ce_t = torch.nn.functional.cross_entropy(seg_output_target, pred_t, reduction='none')
+                    pl_loss = (ce_t * w_t).sum() / (w_t.sum() + 1e-6)
+                    loss = loss + float(_cfgv('pl_weight', 1.0)) * pl_loss
 
             # 修正：正确的域分类准确率计算
             domain_pred_backbone_source = torch.argmax(domain_output_backbone_source, dim=1)
@@ -512,6 +550,9 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
         total_domain_loss_backbone += domain_loss_backbone.item()
         total_domain_loss_aspp += domain_loss_aspp.item()
         total_domain_loss += domain_loss.item()
+        if pl_loss is not None:
+            total_pl_loss += float(pl_loss.item())
+            pl_batches += 1
 
         # 修正：累加准确率和样本数（用于最终加权平均）
         total_domain_acc_backbone_source += domain_acc_backbone_source
@@ -536,6 +577,7 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
                 'domain_loss': total_domain_loss / (iteration + 1),
                 'domain_acc': total_domain_acc / (iteration + 1),
                 'seg_acc': total_seg_acc / (iteration + 1),
+                'pl_loss': total_pl_loss / max(1, pl_batches),
                 'alpha': alpha,
                 'lr': get_lr(optimizer)
             })
@@ -605,6 +647,8 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
               (final_domain_acc_backbone_source * 100, final_domain_acc_backbone_target * 100))
         print('ASPP Domain Acc - Source: %.3f%%, Target: %.3f%%' %
               (final_domain_acc_aspp_source * 100, final_domain_acc_aspp_target * 100))
+        if pl_batches > 0:
+            print('PL Loss: %.3f (batches %d)' % (total_pl_loss / max(1, pl_batches), pl_batches))
 
         # 类别性能统计
         print("\nClass-wise Performance:")
@@ -625,6 +669,19 @@ def fit_one_epoch_dann(model_train, model, loss_history, eval_callback, optimize
 
         if eval_callback:
             eval_callback.on_epoch_end(epoch + 1, model_train)
+
+        # ---- 目标域（板栗）带标注子集评估：直接量化领域迁移效果 ----
+        tval_dir = str(_cfgv('target_val_dir', '') or '')
+        if tval_dir and os.path.isdir(tval_dir):
+            try:
+                t_miou, t_ious, t_fg_iou = evaluate_target(model, tval_dir, input_shape, num_classes, Cuda,
+                                                           tta=bool(_cfgv('target_val_tta', True)))
+                print('Target mIoU: %.2f%% | class IoU: %s | fg IoU: %.2f%%' % (
+                    t_miou, ', '.join('%.2f%%' % (x * 100) for x in t_ious), t_fg_iou * 100))
+                with open(os.path.join(log_dir, 'epoch_target_miou.txt'), 'a') as f:
+                    f.write('%.4f\n' % t_miou)
+            except Exception as exc:  # noqa: BLE001
+                print('Target eval failed:', exc)
 
     return total_loss / epoch_step, val_loss / epoch_step_val
 
@@ -1088,6 +1145,89 @@ class VisualizationTool:
 
 
 # 主函数
+# ----------------------------------------------------------------#
+#   目标域（板栗）带标注子集评估 + 多尺度/翻转 TTA
+# ----------------------------------------------------------------#
+def _tta_probs(model, image, input_shape, cuda, scales=(0.75, 1.0, 1.25), flip=True):
+    """多尺度 + 水平翻转 TTA：返回原图尺寸的 softmax 概率图 (num_classes, H, W)。"""
+    import torch.nn.functional as F
+    image = cvtColor(image)
+    iw, ih = image.size
+    total = None
+    n = 0
+    for s in scales:
+        w = max(32, int(round(input_shape[1] * s)))
+        h = max(32, int(round(input_shape[0] * s)))
+        img_r, nw, nh = resize_image(image, (w, h))
+        x = np.transpose(preprocess_input(np.array(img_r, np.float32)), (2, 0, 1))[None]
+        for v in ([x, x[:, :, :, ::-1]] if flip else [x]):
+            t = torch.from_numpy(np.ascontiguousarray(v))
+            if cuda:
+                t = t.cuda()
+            with torch.no_grad():
+                out = model(t, mode='val')
+            if isinstance(out, tuple):
+                out = out[0]
+            p = torch.softmax(out.float(), dim=1)[0]
+            top = (h - nh) // 2
+            left = (w - nw) // 2
+            p = p[:, top:top + nh, left:left + nw]
+            if flip and v is not x:
+                p = torch.flip(p, dims=[2])
+            p = F.interpolate(p[None], size=(ih, iw), mode='bilinear', align_corners=False)[0]
+            total = p if total is None else total + p
+            n += 1
+    return (total / max(1, n)).cpu().numpy()
+
+
+def evaluate_target(model, target_val_dir, input_shape, num_classes, cuda, tta=True):
+    """在目标域带标注子集（VOC 格式目录 + ImageSets/Segmentation/train_labeled.txt）上计算 mIoU。"""
+    list_path = os.path.join(target_val_dir, "VOC2007/ImageSets/Segmentation/train_labeled.txt")
+    with open(list_path, "r") as f:
+        names = [ln.split()[0] for ln in f if ln.strip()]
+    inter = np.zeros(num_classes, dtype=np.float64)
+    union = np.zeros(num_classes, dtype=np.float64)
+    was_training = model.training
+    model.eval()
+    try:
+        for name in names:
+            image = Image.open(os.path.join(target_val_dir, "VOC2007/JPEGImages", name + ".jpg"))
+            gt = np.array(Image.open(os.path.join(target_val_dir, "VOC2007/SegmentationClass", name + ".png")))
+            if tta:
+                prob = _tta_probs(model, image, input_shape, cuda)
+            else:
+                img_r, nw, nh = resize_image(cvtColor(image), (input_shape[1], input_shape[0]))
+                x = np.transpose(preprocess_input(np.array(img_r, np.float32)), (2, 0, 1))[None]
+                t = torch.from_numpy(np.ascontiguousarray(x))
+                if cuda:
+                    t = t.cuda()
+                with torch.no_grad():
+                    out = model(t, mode='val')
+                if isinstance(out, tuple):
+                    out = out[0]
+                p = torch.softmax(out.float(), dim=1)[0]
+                top = (input_shape[0] - nh) // 2
+                left = (input_shape[1] - nw) // 2
+                p = p[:, top:top + nh, left:left + nw]
+                p = torch.nn.functional.interpolate(p[None], size=(gt.shape[0], gt.shape[1]),
+                                                    mode='bilinear', align_corners=False)[0]
+                prob = p.cpu().numpy()
+            pred = prob.argmax(axis=0)
+            valid = gt != 255
+            for c in range(num_classes):
+                pc = (pred == c) & valid
+                gc = (gt == c) & valid
+                inter[c] += float(np.logical_and(pc, gc).sum())
+                union[c] += float(np.logical_or(pc, gc).sum())
+    finally:
+        if was_training:
+            model.train()
+    ious = inter / np.maximum(union, 1.0)
+    miou = float(np.nanmean(ious)) * 100.0
+    fg_iou = float(ious[1]) if num_classes > 1 else 0.0
+    return miou, ious, fg_iou
+
+
 if __name__ == "__main__":
     # ---------------------------------#
     #   基本配置参数
@@ -1109,6 +1249,18 @@ if __name__ == "__main__":
     # ---------------------------------#
     use_dann = True  # 是否使用DANN
     lambda_domain = 0.5  # 域对抗损失权重
+
+    # ---------------------------------#
+    #   目标域自训练 / 目标域评估（v2 改进，可由云端 Notebook 覆盖）
+    # ---------------------------------#
+    use_target_pl = True          # 目标域伪标签自训练
+    pl_start_epoch = 2            # 从第几个 epoch 开始启用（0 起）
+    pl_weight = 1.0               # 伪标签损失权重
+    pl_thresh_bg = 0.95           # 背景类置信度阈值
+    pl_thresh_fg = 0.80           # 前景（板栗）类置信度阈值
+    pl_fg_weight = 3.0            # 前景伪标签像素权重（缓解背景像素主导）
+    target_val_dir = ''           # 目标域带标注验证集目录（VOC 格式），空=不评估
+    target_val_tta = True         # 目标域评估启用 多尺度 + 翻转 TTA
 
     source_VOCdevkit_path = 'VOCdevkit_1-2仁'
     target_VOCdevkit_path = 'banli'

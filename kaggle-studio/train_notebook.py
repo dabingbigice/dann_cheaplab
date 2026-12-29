@@ -37,6 +37,15 @@ DEFAULT_CFG = {
     "num_workers": 2,
     "visual_num": 8,
     "lambda_domain": 0.5,
+    # ---- 目标域自训练 / 目标域评估（v2 改进）----
+    "use_target_pl": True,
+    "pl_start_epoch": 2,
+    "pl_weight": 1.0,
+    "pl_thresh_bg": 0.95,
+    "pl_thresh_fg": 0.80,
+    "pl_fg_weight": 3.0,
+    "target_val_dir": "",      # 挂载的 banli-val25 数据集（/kaggle/input/banli-val25）
+    "target_val_tta": True,
     "resume_b64": "",
     "code_b64": "",
     "use_kaggle_datasets": False,
@@ -111,20 +120,21 @@ print("[bootstrap] 项目代码已解包:", sorted(os.listdir(PROJ)), flush=True
 
 # ---------- 2) 准备数据集（挂载已有 Kaggle 数据集 或 合并/解压上传的 tar）----------
 DATA_DIR = os.path.join(WORK, "data")
-if CFG.get("use_kaggle_datasets"):
-    def _resolve_mount(hint):
-        # 兼容两种 Kaggle 挂载布局：/kaggle/input/<slug> 与 /kaggle/input/datasets/<owner>/<slug>
-        if os.path.isdir(os.path.join(hint, "VOC2007")):
-            return hint
-        slug = hint.rstrip("/").split("/")[-1]
-        base = "/kaggle/input"
-        for dp, dns, _fns in os.walk(base):
-            depth = dp[len(base):].count(os.sep)
-            if os.path.basename(dp) == slug and os.path.isdir(os.path.join(dp, "VOC2007")):
-                return dp
-            if depth >= 3:
-                dns[:] = []
+def _resolve_mount(hint):
+    # 兼容两种 Kaggle 挂载布局：/kaggle/input/<slug> 与 /kaggle/input/datasets/<owner>/<slug>
+    if os.path.isdir(os.path.join(hint, "VOC2007")):
         return hint
+    slug = hint.rstrip("/").split("/")[-1]
+    base = "/kaggle/input"
+    for dp, dns, _fns in os.walk(base):
+        depth = dp[len(base):].count(os.sep)
+        if os.path.basename(dp) == slug and os.path.isdir(os.path.join(dp, "VOC2007")):
+            return dp
+        if depth >= 3:
+            dns[:] = []
+    return hint
+
+if CFG.get("use_kaggle_datasets"):
     src_dir = _resolve_mount(CFG["source_mount_dir"])
     tgt_dir = _resolve_mount(CFG["target_mount_dir"])
     print("[bootstrap] 使用已挂载 Kaggle 数据集: 源域=%s | 目标域=%s" % (src_dir, tgt_dir), flush=True)
@@ -164,6 +174,11 @@ else:
                 os.remove(tar_path)  # 合并包用完即删，释放 /kaggle/working 空间
         except OSError:
             pass
+# 目标域带标注验证集（可选）：单独挂载的 banli-val25 数据集（VOC2007/JPEGImages + SegmentationClass + train_labeled.txt）
+tval_dir = ""
+if CFG.get("target_val_dir"):
+    tval_dir = _resolve_mount(CFG["target_val_dir"])
+    print("[bootstrap] 目标域带标注验证集:", tval_dir, flush=True)
 print("[bootstrap] 源域:", src_dir, "| 目标域:", tgt_dir, flush=True)
 if not (os.path.isdir(src_dir) and os.path.isdir(tgt_dir)):
     raise FileNotFoundError("数据集目录不完整: %s / %s（/kaggle/input 内容: %s）" % (
@@ -205,6 +220,14 @@ PATCHES = [
     (r"^(\s*)lambda_domain\s*=\s*[0-9.eE+-]+", "lambda_domain = %r" % CFG["lambda_domain"], "lambda_domain"),
     (r"^(\s*)model_path\s*=\s*['\"][^'\"]*['\"]", "model_path = " + repr(resume_path), "model_path"),
     (r"^(\s*)save_dir\s*=\s*'[^']*'", "save_dir = " + repr(LOGS), "save_dir"),
+    (r"^(\s*)use_target_pl\s*=\s*(True|False)", "use_target_pl = %r" % bool(CFG["use_target_pl"]), "use_target_pl"),
+    (r"^(\s*)pl_start_epoch\s*=\s*\d+", "pl_start_epoch = %d" % int(CFG["pl_start_epoch"]), "pl_start_epoch"),
+    (r"^(\s*)pl_weight\s*=\s*[0-9.eE+-]+", "pl_weight = %r" % float(CFG["pl_weight"]), "pl_weight"),
+    (r"^(\s*)pl_thresh_bg\s*=\s*[0-9.eE+-]+", "pl_thresh_bg = %r" % float(CFG["pl_thresh_bg"]), "pl_thresh_bg"),
+    (r"^(\s*)pl_thresh_fg\s*=\s*[0-9.eE+-]+", "pl_thresh_fg = %r" % float(CFG["pl_thresh_fg"]), "pl_thresh_fg"),
+    (r"^(\s*)pl_fg_weight\s*=\s*[0-9.eE+-]+", "pl_fg_weight = %r" % float(CFG["pl_fg_weight"]), "pl_fg_weight"),
+    (r"^(\s*)target_val_dir\s*=\s*'[^']*'", "target_val_dir = " + repr(tval_dir), "target_val_dir"),
+    (r"^(\s*)target_val_tta\s*=\s*(True|False)", "target_val_tta = %r" % bool(CFG["target_val_tta"]), "target_val_tta"),
 ]
 for _pat, _rep, _label in PATCHES:
     src = _patch(src, _pat, _rep, _label)
@@ -222,6 +245,9 @@ open(os.path.join(PROJ, "train_cloud.py"), "w", encoding="utf-8").write(src)
 print("[patch] epochs=%d batch=%d lr=%s save_period=%d eval_period=%d visual=%d lambda=%s" % (
     CFG["epochs"], CFG["batch_size"], CFG["lr"], CFG["save_period"], CFG["eval_period"],
     CFG["visual_num"], CFG["lambda_domain"]), flush=True)
+print("[patch] target_pl=%s start=%s w=%s thr_fg=%s thr_bg=%s fg_w=%s | target_val=%s tta=%s" % (
+    CFG["use_target_pl"], CFG["pl_start_epoch"], CFG["pl_weight"], CFG["pl_thresh_fg"], CFG["pl_thresh_bg"],
+    CFG["pl_fg_weight"], tval_dir or "(未挂载)", CFG["target_val_tta"]), flush=True)
 
 # ---------- 6) 兼容垫片：functorch.einops -> einops.rearrange ----------
 RUNNER = r"""

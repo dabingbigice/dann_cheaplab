@@ -63,6 +63,16 @@ DEFAULTS = {
     "target_dataset": "lab273273/nuts-banli",
     # 运行方式：session=交互会话+Jupyter直连（运行中实时下载） | push=后台推送运行（结束后回传）
     "run_mode": "session",
+    # 目标域伪标签自训练（v2 改进）
+    "use_target_pl": True,
+    "pl_start_epoch": 2,
+    "pl_weight": 1.0,
+    "pl_thresh_bg": 0.95,
+    "pl_thresh_fg": 0.80,
+    "pl_fg_weight": 3.0,
+    # 目标域带标注验证集（VOC 格式小数据集，用于量化板栗分割 mIoU）；空=不评估
+    "target_val_dataset": "labkust/banli-val25",
+    "target_val_tta": True,
 }
 
 _LOCK = threading.RLock()
@@ -148,12 +158,24 @@ def set_config(payload):
         if s not in ("session", "push"):
             raise ValueError("run_mode 只能是 session 或 push")
         cfg["run_mode"] = s
-    for k in ("source_dataset", "target_dataset"):
+    for k in ("source_dataset", "target_dataset", "target_val_dataset"):
         if k in p and p[k] not in (None, ""):
             s = str(p[k]).strip().strip("/")
             if not re.fullmatch(r"[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*", s):
                 raise ValueError("%s 需为 owner/slug 形式：%r" % (k, p[k]))
             cfg[k] = s
+    if "target_val_dataset" in p and p["target_val_dataset"] in (None, ""):
+        cfg["target_val_dataset"] = ""
+    for k in ("use_target_pl", "target_val_tta"):
+        if k in p and p[k] not in (None, ""):
+            v = p[k]
+            cfg[k] = bool(v) if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes", "on")
+    if "pl_start_epoch" in p and p["pl_start_epoch"] not in (None, ""):
+        cfg["pl_start_epoch"] = _num(p["pl_start_epoch"], int, 0, 100, "pl_start_epoch")
+    for k, lo, hi in (("pl_weight", 0.0, 10.0), ("pl_thresh_bg", 0.5, 0.999),
+                      ("pl_thresh_fg", 0.5, 0.999), ("pl_fg_weight", 0.1, 20.0)):
+        if k in p and p[k] not in (None, ""):
+            cfg[k] = _num(p[k], float, lo, hi, k)
     _jsave(CFG_PATH, cfg)
     return cfg
 
@@ -618,7 +640,9 @@ def submit(payload):
     # 允许本次提交覆盖部分训练参数
     for k in ("epochs", "batch_size", "save_period", "eval_period", "num_workers", "visual_num",
               "lr", "lambda_domain", "machine_shape", "title", "dataset_slug", "kernel_slug",
-              "data_source", "source_dataset", "target_dataset", "run_mode"):
+              "data_source", "source_dataset", "target_dataset", "run_mode",
+              "use_target_pl", "pl_start_epoch", "pl_weight", "pl_thresh_bg", "pl_thresh_fg",
+              "pl_fg_weight", "target_val_dataset", "target_val_tta"):
         if k in p and p[k] not in (None, ""):
             cfg = set_config({k: p[k]})
     jid = "tr_" + time.strftime("%Y%m%d-%H%M%S")
@@ -652,7 +676,9 @@ def submit(payload):
             "config": {k: cfg[k] for k in ("epochs", "batch_size", "lr", "save_period", "eval_period",
                                             "num_workers", "visual_num", "lambda_domain", "machine_shape",
                                             "title", "dataset_slug", "kernel_slug",
-                                            "data_source", "source_dataset", "target_dataset", "run_mode")},
+                                            "data_source", "source_dataset", "target_dataset", "run_mode",
+                                            "use_target_pl", "pl_start_epoch", "pl_weight", "pl_thresh_bg",
+                                            "pl_thresh_fg", "pl_fg_weight", "target_val_dataset", "target_val_tta")},
             "run_mode": cfg.get("run_mode") or "session",
             "resume_job": str(p.get("resume_job") or ""),
             "resume_file": str(p.get("resume_file") or ""),
@@ -782,9 +808,10 @@ def _run_job(jid):
         src_ds = cfg.get("source_dataset") or DEFAULTS["source_dataset"]
         tgt_ds = cfg.get("target_dataset") or DEFAULTS["target_dataset"]
         # 1) 数据集：上传本地数据 或 直接挂载 Kaggle 已有数据集
+        tval_ds = str(cfg.get("target_val_dataset") or "")
         if use_mount:
-            dataset_sources = [src_ds, tgt_ds]
-            ds_ref = "%s + %s" % (src_ds, tgt_ds)
+            dataset_sources = [src_ds, tgt_ds] + ([tval_ds] if tval_ds else [])
+            ds_ref = "%s + %s" % (src_ds, tgt_ds) + (" + %s(目标域验证)" % tval_ds if tval_ds else "")
             _patch(jid, dataset_ref=ds_ref, stage="挂载已有 Kaggle 数据集：%s" % ds_ref, progress=5)
         else:
             _patch(jid, stage="准备训练数据集（打包/上传/去重）", progress=2)
@@ -814,6 +841,14 @@ def _run_job(jid):
             "num_workers": int(cfg["num_workers"]),
             "visual_num": int(cfg["visual_num"]),
             "lambda_domain": float(cfg["lambda_domain"]),
+            "use_target_pl": bool(cfg.get("use_target_pl", DEFAULTS["use_target_pl"])),
+            "pl_start_epoch": int(cfg.get("pl_start_epoch", DEFAULTS["pl_start_epoch"])),
+            "pl_weight": float(cfg.get("pl_weight", DEFAULTS["pl_weight"])),
+            "pl_thresh_bg": float(cfg.get("pl_thresh_bg", DEFAULTS["pl_thresh_bg"])),
+            "pl_thresh_fg": float(cfg.get("pl_thresh_fg", DEFAULTS["pl_thresh_fg"])),
+            "pl_fg_weight": float(cfg.get("pl_fg_weight", DEFAULTS["pl_fg_weight"])),
+            "target_val_dir": ("/kaggle/input/" + tval_ds.split("/")[-1]) if tval_ds else "",
+            "target_val_tta": bool(cfg.get("target_val_tta", DEFAULTS["target_val_tta"])),
             "resume_b64": resume_b64,
         }
         code = TN.build(nb_cfg)
